@@ -1,4 +1,18 @@
-# Current checkpoint: seamless shelves v232
+# Current checkpoint: restored scanner destination repair (23 October)
+
+User's existing New Imports/Mario Puzo EPUB must remain unchanged; user cancelled
+the replacement merge. Confirmed scanner and catalogue installer were both pinned
+to v229 while app serves v232. Their first scan added 3 rows to the wrong release;
+later scans said zero while active catalogue stayed stale. scripts/repair-restored-scanner.py
+now resolves the running user service release in both scripts, fail-closed;
+3 focused regression tests pass. Applied on Pi with backups under
+~/app-restore/scanner-backups/active-release-20261023T164257Z. Actual incremental
+scan updated active catalogue 9370 to9373; repeat scan zero, no duplicate imports.
+New Puzo ID L6cd27d287bd329720d0a53edd735aeb64e5d52ce downloads byte-identically
+to user's original 8216413-byte EPUB. Reader browser verification in progress.
+No app bundles, original EPUBs or saved reading state changed.
+
+# Previous checkpoint: seamless shelves v232
 
 Approved 20 October 2026: deploy the Mac mockup without its separator line.
 Baseline b867ffa / live v231; native f23cf95 / build22. Scope: flat shared shelf
