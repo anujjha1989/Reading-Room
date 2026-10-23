@@ -9,7 +9,20 @@ metadata/invalid EPUB/source hash/idempotent scan tests, existing cover preferen
 tests, actual scoped Puzo backfill and repeated scan, real search/cover/open
 Chrome/WebKit checks. Shared catalogue benefits all formats; no native code or
 reader changes. Install helpers with hashes/backups; no app build required.
-Status: implementation and seven focused tests passed; not installed yet.
+Completed: helper source ce99790 plus scoped backfill 8e89d8e installed with
+hash/syntax validation. Runtime backup ~/app-restore/scanner-backups/embedded-imports-20261023T170207Z.
+13 imports repaired, 13 JPEG covers extracted locally (zero network requests).
+Collection card's malformed embedded cover replaced only in artwork cache using
+existing navy/gold typesetting template; EPUB unchanged, original cover backed up.
+Backfill audit ~/app-restore/import-audits/metadata-20261023T170253Z. Reading-state
+hash and all 13 original EPUB hashes verified unchanged after repeat scan.
+Seven focused metadata/cover tests plus three scanner-path tests passed. Installed
+components tested in isolated temp data: new metadata, cover, repeat no-op.
+Actual scan no-op confirmed 9385 entries unchanged. Live Chrome/WebKit search
+includes all 13 imports, covers load and The Last Don opens without page errors;
+saves intercepted. Public authenticated catalogue HTTP200 contains all 13 corrected
+entries. Actual screenshot inspected. No app bundle/version or native changes.
+See docs/2026-10-23-local-import-metadata-artwork.md for recovery details.
 
 # Previous checkpoint: restored scanner destination repair (23 October)
 
