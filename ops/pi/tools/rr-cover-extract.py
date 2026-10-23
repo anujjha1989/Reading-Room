@@ -32,11 +32,11 @@ from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image
 
-CATALOG   = "/opt/reading-room/current/site/catalog.json"
-OUT_DIR   = "/mnt/seagate/ReadingRoom/covers"
-STATE     = "/mnt/seagate/ReadingRoom/covers/.extract-state.json"
-LOG       = "/mnt/seagate/ReadingRoom/covers/.extract.log"
-LOCAL_FILES = "/mnt/seagate/ReadingRoom/local-files.json"
+CATALOG   = os.environ.get("READING_ROOM_CATALOG", "/opt/reading-room/current/site/catalog.json")
+OUT_DIR   = os.environ.get("READING_ROOM_COVER_ART", "/mnt/seagate/ReadingRoom/covers")
+STATE     = os.path.join(OUT_DIR, ".extract-state.json")
+LOG       = os.path.join(OUT_DIR, ".extract.log")
+LOCAL_FILES = os.environ.get("READING_ROOM_LOCAL_MAP", "/mnt/seagate/ReadingRoom/local-files.json")
 local_files = {}
 UA        = "Mozilla/5.0 (compatible; ReadingRoomCoverBot/1)"
 WORKERS   = 6

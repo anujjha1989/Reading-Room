@@ -1,4 +1,17 @@
-# Current checkpoint: restored scanner destination repair (23 October)
+# Current checkpoint: embedded import metadata and artwork (23 October)
+
+Approved: fix future new-import metadata/artwork and backfill Puzo imports, not
+merge/replace EPUBs. Baseline 88e6df6, app v232 unchanged. Read embedded EPUB
+dc:title/dc:creator before filename fallback, normalise conversion prefixes and
+reversed/lifespan author names, retain existing entries/corrections. Restore
+asynchronous cover hook using current catalogue/map/cache paths. Selected tests:
+metadata/invalid EPUB/source hash/idempotent scan tests, existing cover preference
+tests, actual scoped Puzo backfill and repeated scan, real search/cover/open
+Chrome/WebKit checks. Shared catalogue benefits all formats; no native code or
+reader changes. Install helpers with hashes/backups; no app build required.
+Status: implementation and seven focused tests passed; not installed yet.
+
+# Previous checkpoint: restored scanner destination repair (23 October)
 
 User's existing New Imports/Mario Puzo EPUB must remain unchanged; user cancelled
 the replacement merge. Confirmed scanner and catalogue installer were both pinned

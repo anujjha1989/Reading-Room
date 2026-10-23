@@ -1,5 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const [catalogPath, manifestPath, nextPath, summaryPath] = process.argv.slice(2);
 if (![catalogPath, manifestPath, nextPath, summaryPath].every(Boolean)) {
@@ -13,6 +15,21 @@ if (!Array.isArray(catalog) || !Array.isArray(manifest)) throw new Error("invali
 const supported = new Set(["EPUB", "PDF", "MOBI", "AZW", "AZW3", "CBR", "CBZ", "DOC", "DOCX", "RTF", "TXT", "FDX"]);
 const documentation = /^(?:read[ _-]?me|chronology|license|metadata|notes?|about|cover|contents?|index)(?:\b|[._-])/i;
 const existingIds = new Set(catalog.map((entry) => entry.id));
+// Local EPUBs have authoritative metadata; filenames are only the fallback.
+let localFiles = {};
+for (const mapPath of [process.env.READING_ROOM_LOCAL_MAP, path.join(path.dirname(manifestPath), "local-files.json"), "/mnt/seagate/ReadingRoom/local-files.json"].filter(Boolean)) {
+  try { localFiles = JSON.parse(fs.readFileSync(mapPath, "utf8")); break; } catch {}
+}
+const epubPaths = Object.fromEntries(manifest.filter(file => file && !existingIds.has(file.ID) && /\.epub$/i.test(file.Path || "") && localFiles[file.ID]).map(file => [file.ID, localFiles[file.ID]]));
+let embeddedMetadata = {};
+if (Object.keys(epubPaths).length) {
+  const helper = fileURLToPath(new URL("./epub-import-metadata.py", import.meta.url));
+  const result = spawnSync("python3", [helper], { input: JSON.stringify(epubPaths), encoding: "utf8", timeout: 60000, maxBuffer: 8 * 1024 * 1024 });
+  if (result.status === 0) {
+    const parsed = JSON.parse(result.stdout); embeddedMetadata = parsed.metadata;
+    console.log(`Embedded EPUB metadata: ${Object.keys(embeddedMetadata).length} read; ${Object.keys(parsed.errors).length} unavailable (filename fallback)`);
+  } else console.warn("Embedded EPUB metadata unavailable; retaining filename fallback");
+}
 
 const normalize = (value = "") => value.normalize("NFKD")
   .replace(/[\u0300-\u036f]/g, "")
@@ -125,6 +142,13 @@ for (const file of manifest) {
   const extension = path.extname(file.Path).slice(1).toUpperCase();
   if (!supported.has(extension) || documentation.test(path.basename(file.Path))) continue;
   const meta = metadataFor(file.Path);
+  const embedded = embeddedMetadata[file.ID];
+  if (embedded) {
+    meta.title = embedded.title || meta.title;
+    meta.author = embedded.author || meta.author;
+    meta.incomplete = !meta.author;
+    meta.workKey = meta.author ? `${normalize(meta.title)}|${normalize(meta.author)}` : meta.workKey;
+  }
   additions.push({
     id: file.ID,
     title: meta.title,
@@ -138,7 +162,7 @@ for (const file of manifest) {
     collections: meta.collections,
     category: meta.category,
     path: path.dirname(file.Path).split("/").join(" / "),
-    url: `https://drive.google.com/file/d/${file.ID}/view?usp=drivesdk`,
+    url: localFiles[file.ID] ? `/api/book/${file.ID}` : `https://drive.google.com/file/d/${file.ID}/view?usp=drivesdk`,
     modified: file.ModTime || new Date().toISOString(),
   });
   existingIds.add(file.ID);
