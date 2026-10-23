@@ -9,7 +9,11 @@ now resolves the running user service release in both scripts, fail-closed;
 ~/app-restore/scanner-backups/active-release-20261023T164257Z. Actual incremental
 scan updated active catalogue 9370 to9373; repeat scan zero, no duplicate imports.
 New Puzo ID L6cd27d287bd329720d0a53edd735aeb64e5d52ce downloads byte-identically
-to user's original 8216413-byte EPUB. Reader browser verification in progress.
+to user's original 8216413-byte EPUB. Reader checks passed in Chromium/WebKit:
+real catalogue search returns this new ID, file opens, all 12 existing book-level
+entries appear, The Godfather landing opens, no page errors. Automated saves
+intercepted; originals untouched. Scanner repair source b33cba8, not an app UI
+release; no full app rebuild/native reinstall needed.
 No app bundles, original EPUBs or saved reading state changed.
 
 # Previous checkpoint: seamless shelves v232
