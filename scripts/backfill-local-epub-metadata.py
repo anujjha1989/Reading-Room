@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Review/backfill one author's local New Imports entries, never EPUB contents."""
-import argparse, datetime, hashlib, importlib.util, json, re, subprocess, unicodedata
+import argparse, datetime, hashlib, importlib.util, json, os, re, subprocess, unicodedata
 from pathlib import Path
 
 def norm(text):
@@ -41,6 +41,11 @@ def main():
         subprocess.run([str(scanner/'reading-room-apply-catalog')],check=True)
         assert hashlib.sha256(state.read_bytes()).hexdigest()==state_hash,'Reading state changed during installation'
         for change in changes:assert hashlib.sha256(Path(change['file']).read_bytes()).hexdigest()==change['sha256'],'Source EPUB changed'
+        env=dict(os.environ,READING_ROOM_CATALOG=str(live/'site/catalog.json'),READING_ROOM_LOCAL_MAP=str(scanner/'local-files.json'),READING_ROOM_COVER_ART=str(data/'covers'))
+        subprocess.run(['python3',str(scanner/'rr-cover-extract.py'),'--local']+['--id='+c['id'] for c in changes],env=env,check=True)
+        missing=[c['after']['title'] for c in changes if not (data/'covers'/(c['id']+'.jpg')).exists()]
+        (audit/'missing-covers.json').write_text(json.dumps(missing))
+        print(json.dumps({'coversPresent':len(changes)-len(missing),'missingCovers':missing}))
     print(json.dumps({'applied':a.apply,'audit':str(audit),'books':len(changes),'titles':[c['after']['title'] for c in changes]},ensure_ascii=False))
 
 if __name__=='__main__':main()
