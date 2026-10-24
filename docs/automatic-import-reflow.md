@@ -71,7 +71,9 @@ that restored runner without overwriting its environment-specific paths.
   fixed-layout fixture flagged, original backup verified, repeat sync zero.
 - Real incremental request through the app API completed ready/no additions;
   real catalogue and reading-state hashes unchanged, 9385 catalogue entries.
-- Service health and public authenticated health/settings checked after install.
+- Service health and public authenticated health checked after install. The
+  public `/api/settings` path returns the app HTML, not a settings JSON API;
+  it is not counted as a settings-flow check.
 
 No native rebuild/reinstall: shared source files serve web/iOS/tvOS. Physical
 devices not exercised; existing UI unchanged. This is not an app-wide EPUB scrub.
