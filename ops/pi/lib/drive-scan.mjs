@@ -21,6 +21,21 @@ for (const mapPath of [process.env.READING_ROOM_LOCAL_MAP, path.join(path.dirnam
   try { localFiles = JSON.parse(fs.readFileSync(mapPath, "utf8")); break; } catch {}
 }
 const epubPaths = Object.fromEntries(manifest.filter(file => file && !existingIds.has(file.ID) && /\.epub$/i.test(file.Path || "") && localFiles[file.ID]).map(file => [file.ID, localFiles[file.ID]]));
+// Only the explicit incremental-sync path opts into source repair. Full rebuilds
+// may start from an empty catalogue and must not rewrite the existing library.
+let formatting = {};
+if (process.env.READING_ROOM_IMPORT_REFLOW === "1" && Object.keys(epubPaths).length) {
+  const helper = fileURLToPath(new URL("./epub-layout-check.py", import.meta.url));
+  const backups = process.env.READING_ROOM_REFLOW_BACKUPS || path.join(path.dirname(summaryPath), "import-originals");
+  const result = spawnSync("python3", [helper, backups], { input: JSON.stringify(epubPaths), encoding: "utf8", timeout: 120000, maxBuffer: 8 * 1024 * 1024 });
+  try {
+    if (result.status !== 0) throw new Error("helper unavailable");
+    formatting = JSON.parse(result.stdout);
+    if (!formatting || typeof formatting !== "object" || Array.isArray(formatting)) throw new Error("invalid check result");
+  } catch {
+    formatting = Object.fromEntries(Object.keys(epubPaths).map(id => [id, { status: "review", reason: "Formatting check could not finish; original retained or recoverable backup available" }]));
+  }
+}
 let embeddedMetadata = {};
 if (Object.keys(epubPaths).length) {
   const helper = fileURLToPath(new URL("./epub-import-metadata.py", import.meta.url));
@@ -163,7 +178,7 @@ for (const file of manifest) {
     category: meta.category,
     path: path.dirname(file.Path).split("/").join(" / "),
     url: localFiles[file.ID] ? `/api/book/${file.ID}` : `https://drive.google.com/file/d/${file.ID}/view?usp=drivesdk`,
-    modified: file.ModTime || new Date().toISOString(),
+    modified: formatting[file.ID]?.status === "repaired" ? fs.statSync(localFiles[file.ID]).mtime.toISOString() : file.ModTime || new Date().toISOString(),
   });
   existingIds.add(file.ID);
 }
@@ -171,5 +186,15 @@ for (const file of manifest) {
 const updated = [...catalog, ...additions];
 if (new Set(updated.map((entry) => entry.id)).size !== updated.length) throw new Error("duplicate file IDs");
 if (additions.length) fs.writeFileSync(nextPath, `${JSON.stringify(updated)}\n`);
-fs.writeFileSync(summaryPath, `${JSON.stringify({ before: catalog.length, added: additions.length, after: updated.length, titles: additions.map((entry) => entry.title) }, null, 2)}\n`);
+const formattingResults = Object.entries(formatting).map(([id, result]) => ({ id, title: additions.find(b => b.id === id)?.title || id, ...result }));
+const repaired = formattingResults.filter(r => r.status === "repaired").length;
+const review = formattingResults.filter(r => r.status === "review");
+const formattingMessage = formattingResults.length ? `Formatting checked: ${formattingResults.length}; repaired: ${repaired}; needs review: ${review.length}.${review.length ? " Review: " + review.slice(0, 3).map(r => `${r.title} (${r.reason})`).join("; ") + (review.length > 3 ? "; more in scan report." : ".") : ""}` : "";
+if (formattingResults.length) {
+  // Retain reports when a later no-op sync replaces the current summary.
+  const reports = path.join(process.env.READING_ROOM_REFLOW_BACKUPS || path.join(path.dirname(summaryPath), "import-originals"), "reports");
+  fs.mkdirSync(reports, { recursive: true });
+  fs.writeFileSync(path.join(reports, new Date().toISOString().replace(/[:.]/g, "-") + ".json"), JSON.stringify({ at: new Date().toISOString(), results: formattingResults }, null, 2) + "\n", { flag: "wx" });
+}
+fs.writeFileSync(summaryPath, `${JSON.stringify({ before: catalog.length, added: additions.length, after: updated.length, titles: additions.map((entry) => entry.title), formatting: { checked: formattingResults.length, repaired, review: review.length, message: formattingMessage, results: formattingResults } }, null, 2)}\n`);
 console.log(`Reading Room scan: ${additions.length} new file(s); ${updated.length} total catalogue entries`);

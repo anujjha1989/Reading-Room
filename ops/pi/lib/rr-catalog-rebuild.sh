@@ -190,7 +190,8 @@ NODE
 if [ "$SCAN_MODE" = "incremental" ]; then
   # Append using stable path-derived IDs; retain all existing local mappings.
   status running "Adding new books…"
-  node /usr/local/lib/reading-room/drive-scan.mjs "$CATALOG" "$FILTERED" "$NEXT" "$SUMMARY"
+  READING_ROOM_IMPORT_REFLOW=1 READING_ROOM_REFLOW_BACKUPS="$DATA/import-originals" \
+    node /usr/local/lib/reading-room/drive-scan.mjs "$CATALOG" "$FILTERED" "$NEXT" "$SUMMARY"
   if [ "$(node -p "require('$SUMMARY').added")" = "0" ]; then
     status ready "No new books in $DROP." '{"added":0}'
     echo "nothing new"
@@ -221,7 +222,8 @@ added=$(node -p "
   const a=new Set(require('$CATALOG').map(b=>b.id));
   String(require('$NEXT').filter(b=>a.has(b.id)).length)" 2>/dev/null || echo 0)
 sudo -n /usr/local/sbin/reading-room-clear-request
-status ready "$([ "$SCAN_MODE" = incremental ] && echo "Added $((after-before)) new book(s)." || echo "Scan complete.")" "{\"before\":$before,\"after\":$after,\"mode\":\"$SCAN_MODE\"}"
+formatting_note=$(node -e 'process.stdout.write(require(process.argv[1]).formatting?.message || "")' "$SUMMARY")
+status ready "$([ "$SCAN_MODE" = incremental ] && echo "Added $((after-before)) new book(s)." || echo "Scan complete.")${formatting_note:+ $formatting_note}" "{\"before\":$before,\"after\":$after,\"mode\":\"$SCAN_MODE\"}"
 echo "catalogue: $before -> $after"
 # Extract newly imported local covers without delaying the scan result or
 # relying on a Google Drive lookup/the next periodic cover-cache run.

@@ -1,4 +1,24 @@
-# Current checkpoint: all new Mario Puzo source-layout checks (24 October)
+# Current checkpoint: safe automatic import formatting checks (24 October)
+
+Approved: automatically repair high-confidence recognised conversion defects on
+new imports, flag uncertain layouts, back up originals and restore on failed
+integrity checks. Baseline da7429f / v232. Keep existing catalogue/books untouched
+on incremental sync. No UI/native changes; report through existing sync message.
+Required: bounded ZIP/XML inspection, strict Word11 signature/thresholds, shared
+source repair implementation, unchanged wording/IDs/links/nav/art, atomic source
+replacement with original backup/receipt, per-book failures isolated. Tests for
+safe/uncertain/invalid inputs, rollback, repeat scan and actual installed helper
+integration in isolated data. Verify live no-op sync and service/public status.
+Complete: shared source-owned repair, conservative detector, reversible source
+replacement and persistent reports installed. Eight new tests plus12 existing
+focused tests pass. Staged/installed isolated scanner checks using real Last Don
+match the previously browser-tested candidate exactly; clean/existing unchanged,
+uncertain fixture flagged, backup verified, repeat no-op. Actual incremental sync
+API finishes ready/zero additions; live catalogue/state hashes unchanged,9385 rows.
+Pi backup ~/app-restore/scanner-backups/auto-reflow-20261024T090000Z.
+No UI/native code/dependency installation. See docs/automatic-import-reflow.md.
+
+# Previous checkpoint: all new Mario Puzo source-layout checks (24 October)
 
 Approved: inspect all new Puzo EPUBs, apply the Dark Arena source repair only
 where the same conversion defects exist. Baseline 2df53e1 / live v232.
