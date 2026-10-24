@@ -43,13 +43,18 @@ def stylesheet(data):
     css=data.decode('utf8')
     def rule(m):
         selector,body=m.group(1),m.group(2)
+        # A namespace statement can precede the first selector; it is not part
+        # of that selector. Keep it while repairing the first owning rule too.
+        prefix=''
+        if selector.lstrip().startswith('@namespace ') and ';' in selector:
+            prefix,selector=selector.split(';',1);prefix+=';'
         if re.fullmatch(r'\s*\.MsoNormal\d*\s*',selector):
             # Replace the converter's print-line geometry at its source owner.
             body=re.sub(r'(?:margin-(?:left|right|top|bottom)|text-indent|line-height)\s*:[^;}]*(?:;|$)','',body)
             body+='\n margin:0 0 .55em; text-indent:1.2em; line-height:inherit;\n'
         if selector.strip() in ['.calibre','.calibre1']:
             body=re.sub(r'font-size\s*:[^;}]*(?:;|$)','font-size:1em;',body)
-        return selector+'{'+body+'}'
+        return prefix+selector+'{'+body+'}'
     return re.sub(r'([^{}]+)\{([^{}]*)\}',rule,css).encode()
 
 def main():

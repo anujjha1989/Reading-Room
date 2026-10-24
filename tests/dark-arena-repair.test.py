@@ -13,4 +13,8 @@ class Reflow(unittest.TestCase):
  def test_owning_word_rules_not_extra_override(self):
   css=m.stylesheet(b'.MsoNormal2{margin-right:35pt; text-indent:1.5em;line-height:1.2}.calibre1{font-size:.70588em}.picture{width:50px}')
   self.assertNotIn(b'35pt',css);self.assertIn(b'font-size:1em',css);self.assertIn(b'.picture{width:50px}',css)
+ def test_namespace_does_not_hide_first_rule(self):
+  css=m.stylesheet(b'@namespace h "http://www.w3.org/1999/xhtml";\n.MsoNormal{margin-right:36pt;line-height:1.2}')
+  self.assertIn(b'@namespace h "http://www.w3.org/1999/xhtml";',css)
+  self.assertNotIn(b'36pt',css);self.assertIn(b'margin:0 0 .55em',css)
 if __name__=='__main__':unittest.main()

@@ -1,4 +1,30 @@
-# Current checkpoint: Dark Arena source EPUB reflow (24 October)
+# Current checkpoint: all new Mario Puzo source-layout checks (24 October)
+
+Approved: inspect all new Puzo EPUBs, apply the Dark Arena source repair only
+where the same conversion defects exist. Baseline 2df53e1 / live v232.
+Do not alter clean EPUBs, original wording, navigation, artwork or app code.
+Required: read-only inventory, edition-specific candidates and focused tests,
+exact input hashes plus original backups, catalogue modified timestamps,
+live font reflow/navigation checks and public byte-hash validation. Preserve
+saved reading-state data. No blanket app build/native reinstall required.
+Inventory complete: 13 EPUBs. Same Word11 defects in Last Don and the Last Don/
+Dark Arena sections of Complete Works. Other ten standalone books have no such
+defect. Also corrected namespace-prefixed first CSS rule missed in the initial
+Dark Arena stylesheet repair; its existing repaired prose is not processed again.
+Candidates built with IDs/hrefs/src/wording checks and byte-identical unaffected
+ZIP members. Seven focused tests and 18 candidate font/reflow checks passed:
+WebKit all13 plus both collection sections; Chromium changed files/sections.
+Installed through guarded installer; original backup on Pi:
+~/app-restore/book-repair-backups/puzo-reflow-20261024T080641Z.
+Three source EPUBs updated, ten other source hashes unchanged, reading-state
+hash unchanged, catalogue remains9385, service healthy. Eight live font checks
+passed in WebKit/Chromium, all three authenticated public source hashes match
+tested candidates. Screenshots inspected. TV cache identity verified to include
+book.modified, updated by installation. No physical device test/native code change.
+See docs/puzo-source-reflow.md. Checkpoint complete.
+Staged files ~/app-restore/scanner/puzo-reflow-20261024.
+
+# Previous checkpoint: Dark Arena source EPUB reflow (24 October)
 
 Approved: fix individual Dark Arena font/reflow at source, no reader CSS patches.
 Baseline 731a525 / live v232. Inspected Word/OCR EPUB SHA256 d62d3a2fd5dfac78ee5e55d6bdc45a3e7de3b1f8a8babf17f755931c7caf1658.

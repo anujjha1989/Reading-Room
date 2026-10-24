@@ -1,5 +1,8 @@
 # Dark Arena source repair — 24 October 2026
 
+The later all-Puzo check corrected the remaining first stylesheet rule; see
+`puzo-source-reflow.md` for that follow-up and the current candidate manifest.
+
 Scope: individual The Dark Arena by Mario Puzo, not Complete Works. User asked
 for a source correction rather than reader patches. Web release remains v232.
 
