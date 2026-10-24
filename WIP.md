@@ -1,4 +1,26 @@
-# Current checkpoint: embedded import metadata and artwork (23 October)
+# Current checkpoint: Dark Arena source EPUB reflow (24 October)
+
+Approved: fix individual Dark Arena font/reflow at source, no reader CSS patches.
+Baseline 731a525 / live v232. Inspected Word/OCR EPUB SHA256 d62d3a2fd5dfac78ee5e55d6bdc45a3e7de3b1f8a8babf17f755931c7caf1658.
+Source has print margins, 6304 empty spacer paragraphs and mid-sentence paragraph
+fragments. scripts/repair-dark-arena-epub.py repairs eight prose documents and
+their owning stylesheet only; joins 849 clear lowercase continuations. Candidate
+SHA256 e3d825de68dfb2a3c6300535a5289475f79b5b0f890ddae3aa3771cc2096ced0.
+Three focused tests passed; archive comparison confirms all word/punctuation
+characters and IDs retained, navigation/package/artwork byte-identical.
+Chromium/WebKit real reader controls: 100% to150% gives 16px to24px, viewport
+393px unchanged, no horizontal overflow/transform; wrapped lines increase.
+Completed: exact file guard, original/catalog/state backup, atomic replacement,
+one modified timestamp update through existing catalogue installer. Backup on Pi:
+~/app-restore/book-repair-backups/dark-arena-20261024T074839Z. Reading-state hash
+unchanged. Live downloaded EPUB retested in Chromium/WebKit using actual A+
+controls, screenshots inspected, no page errors. Authenticated public download
+SHA256 matches tested candidate. Service healthy, 9385 catalogue entries retained.
+App and native code untouched; iOS shares web reader, TV consumes repaired source.
+Physical device not checked; existing precise CFI can shift with repaired DOM.
+See docs/dark-arena-source-reflow.md. No new app release/native installation needed.
+
+# Previous checkpoint: embedded import metadata and artwork (23 October)
 
 Approved: fix future new-import metadata/artwork and backfill Puzo imports, not
 merge/replace EPUBs. Baseline 88e6df6, app v232 unchanged. Read embedded EPUB
