@@ -33,4 +33,16 @@ where backdrop blur cannot sample iframe text, the light backing let content
 compete with labels. The final regular-glass backing retains 18–24% transparency
 and adds a conservative 4.5:1 label-contrast test over bright/dark underlying text,
 independent of blur support. Shared tint/ink/geometry/motion remain unchanged.
-Final deployment/visual result to be recorded after verification.
+Final result: v235 deployed and verified on LAN and authenticated public HTTPS.
+Four unit/render/scope/contrast checks, source consolidation, eight candidate
+reader checks and twelve live checks passed. Library/Settings/hydration/asset
+smokes passed on both origins in Chrome/WebKit. All gradient stops retain
+translucency and conservative label contrast without blur. Screenshots inspected
+and retained at Documents/Codex/2026-11-01/reader-badge-material-v235.
+
+Source commit78008ea; receipt ~/.home-books/deployment-history/v235.json, also on
+Pi /mnt/seagate/ReadingRoom/deployment-history/v235.json. Previous v232 retained;
+rollback backup ~/app-restore/release-rollback/20261101-000520-before-v235.
+Automatic import helper hashes remain unchanged; service retains9385 books and
+four reading-state entries. Tests intercept progress writes. No physical iPhone
+check/native reinstall; the iOS book reader shares the deployed web source.

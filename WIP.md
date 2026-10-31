@@ -21,6 +21,16 @@ v234 automated gates passed but visual WebKit review showed text competing with
 badge labels when iframe backdrop sampling is unavailable. Rolled back to v232;
 firmed the shared neutral backing while retaining translucency. Added conservative
 4.5:1 contrast checks across gradient stops/underlying text without relying on blur.
+Complete: v235 live on direct LAN and authenticated public HTTPS. Fresh build,
+four unit/render/scope/contrast checks, source consolidation, eight candidate
+control checks and twelve live themed control checks passed. Actual Library,
+Settings, hydration and assets checked in Chrome/WebKit on both origins; all
+hash/MIME/recovery gates passed. Phone/desktop screenshots inspected and retained
+in Documents/Codex/2026-11-01/reader-badge-material-v235. Native binaries unchanged;
+shared iOS reader updates on reopening. Physical iPhone not exercised. Automatic
+import helper hashes independently verified unchanged, service healthy9385 books.
+Rollback v232 retained; backup release-rollback/20261101-000520-before-v235.
+Release receipt ~/.home-books/deployment-history/v235.json copied to Pi Seagate.
 
 # Previous checkpoint: safe automatic import formatting checks (24 October)
 
