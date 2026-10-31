@@ -1,4 +1,21 @@
-# Current checkpoint: safe automatic import formatting checks (24 October)
+# Current checkpoint: consistent reader badge translucency (31 October)
+
+Approved final direction: all reader badges INCLUDING hamburger use one moderately
+translucent frosted surface, not the initially requested very-clear material.
+Baseline dedb180 / v232. Change only shared reader-controls.css material tokens
+and remove opacity will-change promotion that makes the return/timer wrapper a
+backdrop root. Keep geometry, hit targets, animations, audio/state/imports intact.
+Apple design skill used: shared monochrome functional glass and legible ink.
+Required focused checks: current reader controls + consistency in Chrome/WebKit,
+light/sepia/dark, timer/return/transport and mobile/desktop, reduced motion.
+Implementation complete; checking candidate. Public and direct LAN .108 reachable;
+mDNS/short names not resolving, so use READING_ROOM_PI_HOST=192.168.68.108 with
+the existing host-key alias. Added source-owned reader-controls release scope
+before starting release: complete fresh build, current controls/consistency
+checks, full asset/hash/origin smoke and rollback. No narration synthesis or
+collection pagination required for a CSS-only material change. Scope tests pass.
+
+# Previous checkpoint: safe automatic import formatting checks (24 October)
 
 Approved: automatically repair high-confidence recognised conversion defects on
 new imports, flag uncertain layouts, back up originals and restore on failed

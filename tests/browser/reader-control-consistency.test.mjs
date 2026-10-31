@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
+import { readFile, mkdir } from 'node:fs/promises';
 import { reliabilityPreview } from './reliability-preview.mjs';
 import { narrationEpub } from './epub-fixture.mjs';
 const pw = await import(process.env.HOME_BOOKS_PLAYWRIGHT ? pathToFileURL(process.env.HOME_BOOKS_PLAYWRIGHT).href : 'playwright');
@@ -12,17 +13,22 @@ function wav(seconds = 2) {
   b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(size, 40);
   return b;
 }
-const CONTROLS = ['.rr-title-chip', '.rr-close-btn', '.rr-page-number', '.rr-react-sheet-trigger', '.rr-read-transport', '.rr-read-glass'];
+const CONTROLS = ['.rr-title-chip', '.rr-close-btn', '.rr-page-number', '.rr-react-sheet-trigger', '.rr-read-transport', '.rr-read-return', '.rr-read-timer'];
 const MOVING = ['.rr-title-chip', '.rr-close-btn', '.rr-page-number', '.rr-react-sheet-trigger', '.rr-read-transport', '.rr-read-extras'];
 
 // The reader's floating controls are one family: same glass, same ink, and
 // they leave and return together. Every button in the app answers a press.
 for (const engine of ['chromium', 'webkit']) for (const theme of ['light', 'sepia', 'dark']) {
   test(`${engine} ${theme}: reader controls share one surface, move together and flash when pressed`, { timeout: 60000 }, async t => {
-    const preview = await reliabilityPreview(); t.after(() => preview.close());
+    const live = process.env.READING_ROOM_CONTROLS_LIVE_ORIGIN;
+    const preview = live ? { url: live, close: async () => {} } : await reliabilityPreview(); t.after(() => preview.close());
     const browser = await pw[engine].launch(engine === 'chromium' && process.env.READING_ROOM_CHROME ? { executablePath: process.env.READING_ROOM_CHROME } : {});
     t.after(() => browser.close());
-    const page = await browser.newPage({ viewport: { width: 393, height: 852 }, serviceWorkers: 'block' });
+    const page = await browser.newPage({ viewport: engine === 'chromium' && theme === 'light' ? { width: 1280, height: 900 } : { width: 393, height: 852 }, serviceWorkers: 'block' });
+    if (live?.startsWith('https:') && process.env.READING_ROOM_COOKIE_FILE) {
+      const { name, value, expires, httpOnly, secure, sameSite } = JSON.parse(await readFile(process.env.READING_ROOM_COOKIE_FILE, 'utf8'));
+      await page.context().addCookies([{ name, value, expires, httpOnly, secure, sameSite, url: live }]);
+    }
     page.setDefaultTimeout(15000);
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     const fixture = await narrationEpub({ chapterCount: 2, paragraphCount: 30 });
@@ -62,11 +68,17 @@ for (const engine of ['chromium', 'webkit']) for (const theme of ['light', 'sepi
     await page.locator('[data-view="menu"] button').filter({ hasText: /^Aloud$/ }).click();
     await page.getByRole('button', { name: 'Start reading', exact: true }).click();
     await page.locator('.rr-read-transport').waitFor({ state: 'attached' });
+    await page.getByRole('button', { name: 'Add 30 minutes', exact: true }).click();
     for (let i = 0; i < 3 && await page.locator('section[role="dialog"][data-book-theme][data-motion-state="open"]').count(); i++) { await page.keyboard.press('Escape'); await page.waitForTimeout(450); }
     await page.locator('.rr-read-transport').waitFor();
 
-    const looks = await page.evaluate(sels => sels.map(sel => { const s = getComputedStyle(document.querySelector(sel)); return [s.backgroundImage, s.color, s.borderTopColor, s.boxShadow].join(' | '); }), CONTROLS);
+    const looks = await page.evaluate(sels => sels.map(sel => { const s = getComputedStyle(document.querySelector(sel)); return [s.backgroundImage, s.color, s.borderTopColor, s.boxShadow, s.backdropFilter || s.webkitBackdropFilter].join(' | '); }), CONTROLS);
     assert.equal(new Set(looks).size, 1, `one surface and ink for every control: ${JSON.stringify(looks)}`);
+    assert.equal(await page.locator('.rr-read-extras').evaluate(el => getComputedStyle(el).willChange), 'transform', 'extras must not isolate their child glass with an opacity backdrop root');
+    if (process.env.READING_ROOM_CONTROL_SCREENSHOTS) {
+      await mkdir(process.env.READING_ROOM_CONTROL_SCREENSHOTS, { recursive: true });
+      await page.screenshot({ path: `${process.env.READING_ROOM_CONTROL_SCREENSHOTS}/${engine}-${theme}.png` });
+    }
     const ink = await page.evaluate(() => getComputedStyle(document.querySelector('.rr-close-btn')).color.match(/[\d.]+/g).slice(0, 3).map(Number));
     const light = (0.2126 * ink[0] + 0.7152 * ink[1] + 0.0722 * ink[2]) / 255;
     assert.ok(theme === 'dark' ? light > 0.8 : light < 0.2, `the close button's ink contrasts with a ${theme} page: ${ink}`);

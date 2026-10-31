@@ -15,3 +15,11 @@ test("focused EPUB release remains a fresh build with required live and recovery
   assert.match(script,/ROLLING BACK/);
   assert.match(script,/node deploy\/record-deployment.mjs/);
 });
+test("focused reader material release keeps build, targeted interactions, origin and rollback checks", async () => {
+  const script=await readFile(new URL("../deploy/deploy.sh",import.meta.url),"utf8");
+  assert.match(script,/--focus=reader-controls\) TEST_SCOPE=reader-controls/);
+  assert.match(script,/tests\/browser\/reader-control-consistency.test.mjs tests\/browser\/reader-controls.test.mjs/);
+  assert.match(script,/READING_ROOM_CONTROLS_LIVE_ORIGIN="\$origin"/);
+  assert.match(script,/pnpm@10 run build/);
+  for(const gate of ['verify_origin "$LAN_ORIGIN" required','verify_origin "$PUBLIC_ORIGIN" required','release-smoke.mjs','ROLLING BACK','record-deployment.mjs'])assert.ok(script.includes(gate));
+});
