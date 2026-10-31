@@ -28,4 +28,9 @@ No audio synthesis, unrelated collection pagination or blanket app suite.
 
 Shared web reader covers browser and iOS WKWebView; no native code changed.
 Native tvOS uses its own remote toolbar, not these floating badge components.
-Deployment/visual result to be recorded after verification.
+v234 passed automated checks but was rolled back after visual WebKit review:
+where backdrop blur cannot sample iframe text, the light backing let content
+compete with labels. The final regular-glass backing retains 18–24% transparency
+and adds a conservative 4.5:1 label-contrast test over bright/dark underlying text,
+independent of blur support. Shared tint/ink/geometry/motion remain unchanged.
+Final deployment/visual result to be recorded after verification.

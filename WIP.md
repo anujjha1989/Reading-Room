@@ -17,6 +17,10 @@ collection pagination required for a CSS-only material change. Scope tests pass.
 First candidate v233 caught obsolete high-specificity dark close material in
 reader-chrome.css. Removed that duplicate, not a new override. No v233 installed;
 live remains v232. Corrected candidate being rebuilt through same focused gates.
+v234 automated gates passed but visual WebKit review showed text competing with
+badge labels when iframe backdrop sampling is unavailable. Rolled back to v232;
+firmed the shared neutral backing while retaining translucency. Added conservative
+4.5:1 contrast checks across gradient stops/underlying text without relying on blur.
 
 # Previous checkpoint: safe automatic import formatting checks (24 October)
 

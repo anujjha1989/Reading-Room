@@ -30,7 +30,7 @@ if [ "$TEST_SCOPE" = branding ]; then
   UNIT_TESTS=(tests/rendered-html.test.mjs tests/deploy-epub-scope.test.mjs)
 fi
 if [ "$TEST_SCOPE" = reader-controls ]; then
-  UNIT_TESTS=(tests/rendered-html.test.mjs tests/deploy-epub-scope.test.mjs)
+  UNIT_TESTS=(tests/rendered-html.test.mjs tests/deploy-epub-scope.test.mjs tests/reader-material.test.mjs)
 fi
 
 # The Pi answers as anujrpi.local at home. Away from home, set
