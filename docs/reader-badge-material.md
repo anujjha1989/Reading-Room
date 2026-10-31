@@ -13,6 +13,9 @@ promotion, actual opacity/transform transitions, hit areas and all actions remai
 Title, close, page, hamburger, transport, return and timer use identical surface,
 ink, rim, shadow and blur. Light/sepia get a slightly firmer white frost; dark
 gets a restrained neutral translucent gradient. Existing 26px blur retained.
+Removed the obsolete dark close-button material from reader-chrome.css: it had
+higher specificity than the shared owner and caused the first focused check to
+fail. The failed v233 candidate was not installed; live remained v232.
 
 Focused release path --focus=reader-controls builds a fresh complete candidate,
 runs rendered/hydration and deployment-scope checks, then existing reader control

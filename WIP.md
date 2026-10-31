@@ -14,6 +14,9 @@ the existing host-key alias. Added source-owned reader-controls release scope
 before starting release: complete fresh build, current controls/consistency
 checks, full asset/hash/origin smoke and rollback. No narration synthesis or
 collection pagination required for a CSS-only material change. Scope tests pass.
+First candidate v233 caught obsolete high-specificity dark close material in
+reader-chrome.css. Removed that duplicate, not a new override. No v233 installed;
+live remains v232. Corrected candidate being rebuilt through same focused gates.
 
 # Previous checkpoint: safe automatic import formatting checks (24 October)
 
