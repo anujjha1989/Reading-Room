@@ -2,6 +2,10 @@
 
 User-visible Reading Room changes are documented here. Git remains the detailed source history, while machine-readable deployment manifests live in `/Volumes/Seagate/ReadingRoom/deployment-history/`.
 
+## v236 — 2026-11-01
+
+- Reader buttons are more see-through, closer to liquid glass: the title, close, page number, menu and read-aloud controls let more of the page show through on every theme (much clearer on Light and Sepia, a little clearer on Dark). Labels keep at least 4.5:1 contrast over any text, even on iPhone, where the frosted blur can't reach the book page.
+
 ## v226 — 2026-10-13
 
 - Generic app logos that some EPUBs embed as their cover (Feedbooks, Calibre, a PDA icon — e.g. on "2 B R 0 2 B") are no longer shown; those books get the designed cover instead.

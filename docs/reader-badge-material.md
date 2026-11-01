@@ -46,3 +46,9 @@ rollback backup ~/app-restore/release-rollback/20261101-000520-before-v235.
 Automatic import helper hashes remain unchanged; service retains9385 books and
 four reading-state entries. Tests intercept progress writes. No physical iPhone
 check/native reinstall; the iOS book reader shares the deployed web source.
+
+v236 (user request, 1 November: "a little transparent like liquid glass", from a
+mockup): lowered each gradient stop to the least opacity that still passes the
+conservative no-blur 4.5:1 label test (tests/reader-material.test.mjs). Light/
+sepia stops .55–.58 (was .76–.82); dark uses darker tints at .66–.70 (was .78–.82)
+and a slightly brighter rim (.24). Blur, ink, geometry and motion unchanged.
