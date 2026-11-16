@@ -62,6 +62,11 @@ check(/function warmAhead\(start: number, count: number\)/.test(engine)
   "six-clip warm-ahead uses two ordered Piper lanes instead of a request burst");
 check(/playbackState\s*=\s*["']paused["']/.test(engine)
   && /setActionHandler\(["']play["']/.test(engine), "iOS media resume retains an actionable paused session");
+check(/!held\.ended && !held\.error/.test(engine)
+  && /armStallWatchdog\(stallText, epoch, held\.readyState < 2 \? LOAD_TIMEOUT : STALL_TIMEOUT\)/.test(engine),
+  "resume never replays a finished clip and always arms stall recovery");
+check(/if \(retry\) replaceAudioElement\(\);/.test(engine) && /function replaceAudioElement\(\)/.test(engine),
+  "Play after a recovery pause swaps in a fresh, gesture-authorised audio element");
 check(/rr-read-transport/.test(transport) && /ReadAloudTransport/.test(reader),
   "floating transport is React-owned");
 

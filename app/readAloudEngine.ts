@@ -1162,6 +1162,30 @@ type TestWindow = Window & typeof globalThis & {
     return a;
   }
 
+  // Swap the session's element for a new one, started inside the current tap
+  // with a moment of silence so iOS grants it playback (and background audio)
+  // from here on. Only call this from a user gesture.
+  function replaceAudioElement() {
+    var old = rrTtsAudio;
+    rrTtsAudio = null;
+    if (old) {
+      try {
+        old.onended = null; old.onerror = null; old.onplaying = null; old.ontimeupdate = null;
+        old.onwaiting = null; old.onloadedmetadata = null; old.onplay = null;
+        old.pause(); old.removeAttribute("src"); old.load(); old.remove();
+      } catch (e) { /* already gone */ }
+    }
+    releaseActiveAudio();
+    var a = audioEl();
+    try {
+      var url = silentClip(0.05);
+      a.src = url;
+      activeAudioUrl = url;
+      var go = a.play();
+      if (go && go.catch) go.catch(function () { /* superseded by the next clip */ });
+    } catch (e) { /* the next clip will try again */ }
+  }
+
   function warmUrl(url: string): Promise<unknown> {
     const cached = rrPrefetch.get(url);
     if (cached) return cached.promise;
@@ -1556,10 +1580,29 @@ type TestWindow = Window & typeof globalThis & {
       paused = false;
       try { if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing"; } catch (e) {}
       render();
-      if (!retry && rrTtsAudio && rrTtsAudio.src) {
-        var resumed = rrTtsAudio.play();
+      // Resume the element only while it still holds an unfinished clip. A
+      // pause that lands between clips (a silent gap has ended and step() is
+      // waiting on a page turn, or a sentence has just ended) leaves the
+      // element holding a finished clip and step() already bailed. Replaying
+      // that clip either re-fires a spent pause callback, which does nothing,
+      // or advances the cursor a second time. The first froze narration with
+      // the Pause button showing until the app was reopened.
+      var held = rrTtsAudio;
+      if (!retry && held && held.src && !held.ended && !held.error) {
+        // Nothing else re-arms recovery for a resumed clip (silent gaps have
+        // no playing/timeupdate handlers), so a resume that never produces
+        // sound must still escalate rather than hang.
+        armStallWatchdog(stallText, epoch, held.readyState < 2 ? LOAD_TIMEOUT : STALL_TIMEOUT);
+        var resumed = held.play();
         if (resumed && resumed.catch) resumed.catch(restartCurrentSentence);
-      } else restartCurrentSentence();
+      } else {
+        // After a recovery pause the long-lived element itself may be what
+        // failed (iOS can leave one unable to play again after an audio
+        // interruption). This tap is a user gesture, so a fresh element can
+        // be authorised here; that is what reopening the app used to do.
+        if (retry) replaceAudioElement();
+        restartCurrentSentence();
+      }
       return;
     }
     paused = true;

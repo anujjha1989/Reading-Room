@@ -2,6 +2,11 @@
 
 User-visible Reading Room changes are documented here. Git remains the detailed source history, while machine-readable deployment manifests live in `/Volumes/Seagate/ReadingRoom/deployment-history/`.
 
+## Unreleased
+
+### Fixed
+- Read Aloud no longer freezes with the Pause button showing after you pause and press Play again. If the pause landed in the short gap between sentences or during a page turn, Play replayed a clip that had already finished and narration never moved on until the app was reopened. Play now carries on from the current sentence. If narration ever stops on its own, it recovers within a few seconds, and pressing Play after a "voice stopped responding" message starts a fresh audio player, which used to need reopening the app.
+
 ## v236 — 2026-11-01
 
 - Reader buttons are more see-through, closer to liquid glass: the title, close, page number, menu and read-aloud controls let more of the page show through on every theme (much clearer on Light and Sepia, a little clearer on Dark). Labels keep at least 4.5:1 contrast over any text, even on iPhone, where the frosted blur can't reach the book page.
