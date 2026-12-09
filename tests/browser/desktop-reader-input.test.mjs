@@ -71,7 +71,32 @@ for (const engine of ['chromium', 'webkit']) for (const mode of ['pages','scroll
     await page.getByRole('menuitemradio',{name:'Yellow highlight',exact:true}).click();
     await page.getByRole('menu',{name:'Selected text',exact:true}).waitFor({state:'detached'});
     await page.waitForTimeout(700);
-    await page.mouse.dblclick(points.x+220,points.y);
+    // Pick an actual word in the centre tap zone. A double-click in either
+    // side zone can turn the page on its first click and remove the selection.
+    const word = await page.evaluate(() => {
+      for (const frame of document.querySelectorAll('.epub-viewer iframe')) {
+        const bounds = frame.getBoundingClientRect();
+        const doc = frame.contentDocument;
+        for (const paragraph of doc.querySelectorAll('p')) {
+          const line = paragraph.getBoundingClientRect();
+          if (Math.abs(bounds.top + line.top - innerHeight / 2) > 100) continue;
+          const walker = doc.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            for (const match of node.textContent.matchAll(/\b[A-Za-z]{4,}\b/g)) {
+              const range = doc.createRange();
+              range.setStart(node, match.index);
+              range.setEnd(node, match.index + match[0].length);
+              const rect = range.getBoundingClientRect();
+              const x = bounds.left + (rect.left + rect.width / 2) * bounds.width / frame.clientWidth;
+              const y = bounds.top + (rect.top + rect.height / 2) * bounds.height / frame.clientHeight;
+              if (x > innerWidth * 0.42 && x < innerWidth * 0.58 && rect.width && rect.height) return {x, y};
+            }
+          }
+        }
+      }
+    });
+    assert.ok(word, 'a visible word is available in the centre tap zone');
+    await page.mouse.dblclick(word.x, word.y);
     await page.getByRole('menu',{name:'Selected text',exact:true}).waitFor();
     await page.getByRole('menuitemradio',{name:'Yellow highlight',exact:true}).click();
     await page.getByRole('menu',{name:'Selected text',exact:true}).waitFor({state:'detached'});
