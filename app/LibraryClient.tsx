@@ -27,7 +27,7 @@ type ReadingStatus = "unread" | "reading" | "finished";
 type SavedState = {
   bookId: string; fileId?: string | null; favorite: boolean; lastOpened?: number | null;
   progressLabel?: string | null; progress?: number | null; position?: string | null; status: ReadingStatus; bookmarks?: ReaderBookmark[]; updatedAt: number;
-  /** On the Want to Read list; cleared when the book is first opened. */
+  /** Preserve the legacy field for clients that still sync it. */
   wantToRead?: boolean;
   /** The reader's own collections this book is in, by name. */
   lists?: string[];
@@ -35,7 +35,7 @@ type SavedState = {
   portablePosition?: string | null;
 };
 /** Which of the reader's own shelves My Books shows. */
-type MyShelf = "favorites" | "want" | "finished" | `list:${string}`;
+type MyShelf = "favorites" | "finished" | `list:${string}`;
 
 type FilterChoice = { value: string; count: number };
 const asShelf = (items: Book[]) => items as ShelfBook[];
@@ -118,6 +118,10 @@ function values(items: Book[], field: "author" | "category" | "series") {
 function coverUrl(book: Book) {
   const copy = book.copies[0];
   const query = new URLSearchParams({ title: book.title, id: copy.id, format: copy.format });
+  if (book.downloadedCover) {
+    query.set("id", book.id);
+    query.set("revision", book.downloadedCover);
+  }
   if (book.author) query.set("author", book.author);
   return `/api/cover?${query}`;
 }
@@ -205,6 +209,7 @@ export default function LibraryClient() {
   // absolutely-positioned menu was clipped by its own card.
   const [menuFor, setMenuFor] = useState<{ id: string; x: number; y: number; where?: string } | null>(null);
   const [detailsFor, setDetailsFor] = useState<{ book: Book; focusDelete: boolean } | null>(null);
+  const [coverLookup, setCoverLookup] = useState<{ book: Book; status: string; busy: boolean } | null>(null);
   const [myShelf, setMyShelf] = useState<MyShelf>("favorites");
   // The "Add to Collection" sheet: which book, and the name being typed.
   const [listsFor, setListsFor] = useState<Book | null>(null);
@@ -362,8 +367,6 @@ export default function LibraryClient() {
   // Collections exist while a book is in one; names sorted as a reader expects.
   const userLists = useMemo(() => [...new Set(Object.values(savedStates).flatMap((item) => item.lists || []))]
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" })), [savedStates]);
-  const wantToRead = useMemo(() => Object.values(savedStates).filter((item) => item.wantToRead)
-    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).map((item) => item.bookId), [savedStates]);
   const recent = useMemo(() => Object.values(savedStates).filter((item) => item.lastOpened).sort((a, b) => (b.lastOpened || 0) - (a.lastOpened || 0)).map((item) => item.bookId), [savedStates]);
 
   const filtered = useMemo(() => {
@@ -379,14 +382,13 @@ export default function LibraryClient() {
         && (category === "All categories" || book.category === category)
         && (series === "All series" || book.series === series)
         && (format === "All formats" || book.formats.includes(format))
-        && (readingStatus === "All reading statuses" || (readingStatus === "want" ? !!state?.wantToRead : (state?.status || "unread") === readingStatus))
+        && (readingStatus === "All reading statuses" || (state?.status || "unread") === readingStatus)
         && (!readableOnly || book.copies.some((copy) => canReadHere(copy.format, copy.id)));
     });
     if (view === "favorites") {
       list = list.filter((book) => {
         const state = deferredSavedStates[book.id];
         if (myShelf === "favorites") return favorites.includes(book.id);
-        if (myShelf === "want") return !!state?.wantToRead;
         if (myShelf === "finished") return state?.status === "finished";
         return !!state?.lists?.includes(myShelf.slice(5));
       });
@@ -404,7 +406,6 @@ export default function LibraryClient() {
   // My Books shelves on Home: what's next, the reader's own collections, and
   // what's been read, most recently touched first.
   const bookById = useMemo(() => new Map(allBooks.map((book) => [book.id, book])), [allBooks]);
-  const wantBooks = useMemo(() => wantToRead.map((id) => bookById.get(id)).filter((book): book is Book => Boolean(book)), [bookById, wantToRead]);
   const finishedBooks = useMemo(() => Object.values(savedStates).filter((item) => item.status === "finished")
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).map((item) => bookById.get(item.bookId))
     .filter((book): book is Book => Boolean(book)), [bookById, savedStates]);
@@ -435,7 +436,6 @@ export default function LibraryClient() {
   }
 
   function toggleFavorite(id: string) { saveState(id, { favorite: !savedStates[id]?.favorite }); }
-  function toggleWantToRead(id: string) { saveState(id, { wantToRead: !savedStates[id]?.wantToRead }); }
   function toggleInList(id: string, name: string) {
     const lists = savedStatesRef.current[id]?.lists || [];
     saveState(id, { lists: lists.includes(name) ? lists.filter((item) => item !== name) : [...lists, name] });
@@ -453,15 +453,34 @@ export default function LibraryClient() {
     // More than one file: let the reader choose rather than guessing.
     if (book.copies.length > 1) { setSelected(book); return; }
     const readableCopy = book.copies.find((copy) => canReadHere(copy.format, copy.id));
-    saveState(book.id, { lastOpened: Date.now(), status: savedStates[book.id]?.status === "finished" ? "finished" : "reading", fileId: readableCopy?.id || book.copies[0]?.id, ...(readableCopy ? { wantToRead: false } : {}) });
+    saveState(book.id, { lastOpened: Date.now(), status: savedStates[book.id]?.status === "finished" ? "finished" : "reading", fileId: readableCopy?.id || book.copies[0]?.id });
     if (readableCopy) { setSelected(null); setSeriesFocus(null); setReader({ title: book.title, file: readableCopy, bookId: book.id, initialPosition: savedStatesRef.current[book.id]?.position || undefined }); }
     else setSelected(book);
   }
 
   function openCopy(book: Book, copy: Copy) {
-    saveState(book.id, { lastOpened: Date.now(), status: savedStatesRef.current[book.id]?.status === "finished" ? "finished" : "reading", fileId: copy.id, wantToRead: false });
+    saveState(book.id, { lastOpened: Date.now(), status: savedStatesRef.current[book.id]?.status === "finished" ? "finished" : "reading", fileId: copy.id });
     setSelected(null);
     setReader({ title: book.title, file: copy, bookId: book.id, initialPosition: savedStatesRef.current[book.id]?.position || undefined });
+  }
+
+  async function downloadCover(book: Book) {
+    setCoverLookup({ book, status: "Searching for a cover…", busy: true });
+    try {
+      const response = await fetch("/api/cover/download", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id: book.id, title: book.title, author: book.author }),
+      });
+      const result = await response.json();
+      if (!response.ok || typeof result.revision !== "string") {
+        throw new Error(result.error || "Could not download a cover. Try again.");
+      }
+      setCatalogRows(rows => rows.map(row => row.id === book.id ? { ...row, downloadedCover: result.revision } : row));
+      setCoverLookup({ book, status: "Cover downloaded.", busy: false });
+    } catch (error) {
+      setCoverLookup({ book, status: error instanceof Error && error.name === "Error" ? error.message : "Could not download a cover. Try again.", busy: false });
+    }
   }
 
   // Every per-book action lives here, behind the ⋯ on the card, so the card
@@ -478,9 +497,9 @@ export default function LibraryClient() {
     // flipping above only when there is genuinely no room. The height is
     // measured from the item count rather than assumed - a fixed 300 estimate
     // pushed short menus far above their button.
-    const rows = 4 + (nativeSummaries ? 1 : 0) + (editions && editions.length > 1 ? 1 : 0)
+    const rows = 3 + (nativeSummaries ? 1 : 0) + (editions && editions.length > 1 ? 1 : 0)
       + (book.copies.length > 1 ? 1 + book.copies.length : 0)
-      + (book.series ? 1 : 0) + (isReference(book.id) ? 0 : 2);
+      + (book.series ? 1 : 0) + (isReference(book.id) ? 0 : 3);
     const W = 224, M = 8;
     const H = rows * 44 + 24;
     const ax = menuFor?.x ?? 0, ay = menuFor?.y ?? 0;
@@ -499,9 +518,6 @@ export default function LibraryClient() {
         {state?.favorite ? "Remove from Favorites" : "Add to Favorites"}
       </button>
       {nativeSummaries && <button role="menuitem" className="rr-summary-item" onClick={act(() => { readSummary(book); })}>Summary…</button>}
-      {!finished && <button role="menuitem" onClick={act(() => toggleWantToRead(book.id))}>
-        {state?.wantToRead ? "Remove from Want to Read" : "Add to Want to Read"}
-      </button>}
       <button role="menuitem" onClick={act(() => { setNewListName(""); setListsFor(book); })}>
         {state?.lists?.length ? `In ${state.lists.length === 1 ? state.lists[0] : `${state.lists.length} collections`}…` : "Add to Collection…"}
       </button>
@@ -522,6 +538,7 @@ export default function LibraryClient() {
       {/* Metadata fixes and deletion edit the Reading Room catalogue only. */}
       {!isReference(book.id) && <>
         <hr />
+        <button role="menuitem" onClick={act(() => { void downloadCover(book); })}>Download Cover</button>
         <button role="menuitem" onClick={act(() => setDetailsFor({ book, focusDelete: false }))}>
           Update Metadata…
         </button>
@@ -538,7 +555,10 @@ export default function LibraryClient() {
   // from its button.
   useEffect(() => {
     if (!menuFor) return;
-    const close = () => setMenuFor(null);
+    const close = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest(".rr-card-menu")) return;
+      setMenuFor(null);
+    };
     document.addEventListener("scroll", close, true);
     return () => document.removeEventListener("scroll", close, true);
   }, [menuFor]);
@@ -579,7 +599,7 @@ export default function LibraryClient() {
 
   const shelfTitle = (book: Book) => cardTitle(book as ShelfBook);
   const shelfLabel = (book: Book) => completeLabel(book as ShelfBook);
-  const shelfCovers = (book: Book) => coverOptions(book as ShelfBook);
+  const shelfCovers = (book: Book) => book.downloadedCover ? [coverUrl(book)] : coverOptions(book as ShelfBook);
 
   const chooseDisplayMode = (mode: DisplayMode) => { setDisplayMode(mode); localStorage.setItem("reading-room-display-mode", mode); };
   const chooseDensity = (next: "comfortable" | "compact") => {
@@ -590,10 +610,10 @@ export default function LibraryClient() {
     library === "reference" ? "Reference Room" : "",
     shelfFilter?.title || "",
     collection !== "All collections" ? collection : "", author !== "All authors" ? author : "", category !== "All categories" ? category : "",
-    series !== "All series" ? series : "", format !== "All formats" ? format : "", readingStatus !== "All reading statuses" ? ({ unread: "Unread", want: "Want to Read", reading: "In progress", finished: "Finished" } as Record<string, string>)[readingStatus] || readingStatus : "", readableOnly ? "Readable here" : "",
+    series !== "All series" ? series : "", format !== "All formats" ? format : "", readingStatus !== "All reading statuses" ? ({ unread: "Unread", reading: "In progress", finished: "Finished" } as Record<string, string>)[readingStatus] || readingStatus : "", readableOnly ? "Readable here" : "",
   ].filter(Boolean);
   // Hide controls only for a genuinely empty saved library, not filtered-out books.
-  const emptyMyBooks = view === "favorites" && !query && !activeFilters.length && !allBooks.some(book => favorites.includes(book.id) || savedStates[book.id]?.wantToRead || savedStates[book.id]?.status === "finished" || savedStates[book.id]?.lists?.length);
+  const emptyMyBooks = view === "favorites" && !query && !activeFilters.length && !allBooks.some(book => favorites.includes(book.id) || savedStates[book.id]?.status === "finished" || savedStates[book.id]?.lists?.length);
   const currentReaderBook = reader ? bookById.get(reader.bookId) : undefined;
   const readerSeries = currentReaderBook?.series ? seriesGroups.get(currentReaderBook.series) || [] : [];
   const readerSeriesIndex = currentReaderBook ? readerSeries.findIndex((book) => book.id === currentReaderBook.id) : -1;
@@ -649,9 +669,10 @@ export default function LibraryClient() {
               <em>{compact || /complete works/i.test(book.title) ? "Collected works" : book.author || book.category || "Book"}</em>
             </span>
             <img
+              key={book.downloadedCover}
               src={shelfCovers(book)[0] || coverUrl(book)}
               alt={compact ? shelfLabel(book) : shelfTitle(book)}
-              loading="lazy"
+              loading={book.downloadedCover ? "eager" : "lazy"}
               onLoad={(event) => {
                 // A 1px placeholder is not artwork; leave the drawn cover showing.
                 if (event.currentTarget.naturalWidth > 8) event.currentTarget.parentElement?.classList.add("rr-artwork");
@@ -709,6 +730,14 @@ export default function LibraryClient() {
       </div>
     </ModalDialog></div>}
 
+    {coverLookup && <div className="modal-backdrop"><ModalDialog className="modal rr-editions" aria-label="Download cover"
+      onKeyDown={(event) => { if (event.key === "Escape" && !coverLookup.busy) setCoverLookup(null); }}>
+      <button className="rr-editions-close" type="button" aria-label="Close cover lookup" disabled={coverLookup.busy} onClick={() => setCoverLookup(null)}>×</button>
+      <h2>Download cover</h2>
+      <p>{coverLookup.book.title}{coverLookup.book.author ? ` · ${coverLookup.book.author}` : ""}</p>
+      <p role="status">{coverLookup.status}</p>
+    </ModalDialog></div>}
+
     {listsFor && <div className="modal-backdrop" onClick={() => setListsFor(null)}><ModalDialog className="modal rr-editions rr-lists" role="dialog" aria-modal="true" aria-label="Add to Collection" onClick={(event) => event.stopPropagation()}>
       <button className="rr-editions-close" aria-label="Close collections" onClick={() => setListsFor(null)}>×</button>
       <h2>Add to Collection</h2>
@@ -750,7 +779,7 @@ export default function LibraryClient() {
       <div><p className="eyebrow">CURATED FROM YOUR COLLECTION</p><h1>{chromeView === "home" && <HomeBooksMark />}{chromeView === "home" ? "Books" : chromeView === "favorites" || view === "favorites" ? "My Books" : view === "recent" ? "Recently opened" : view === "continue" ? "Continue reading" : "Library"}</h1></div>
       <label className="search"><span>⌕</span><input value={query} onChange={(event) => { setQuery(event.target.value); setVisible(20); }} placeholder="Search title, author, series or collection…" /><kbd>{shortcutKey}</kbd></label>
       {view === "favorites" && <div className="category-chips rr-my-shelves" role="tablist" aria-label="My Books">
-        {([["favorites", "Favorites", favorites.length], ["want", "Want to Read", wantToRead.length], ["finished", "Finished", finishedBooks.length]] as const)
+        {([["favorites", "Favorites", favorites.length], ["finished", "Finished", finishedBooks.length]] as const)
           .map(([key, label, count]) => <button key={key} role="tab" aria-selected={myShelf === key} aria-pressed={myShelf === key} onClick={() => { setMyShelf(key); setVisible(20); }}>{label}{count ? <b>{count}</b> : null}</button>)}
         {listShelves.map((shelf) => <button key={shelf.name} role="tab" aria-selected={myShelf === `list:${shelf.name}`} aria-pressed={myShelf === `list:${shelf.name}`} onClick={() => { setMyShelf(`list:${shelf.name}`); setVisible(20); }}>{shelf.name}<b>{shelf.items.length}</b></button>)}
       </div>}
@@ -768,7 +797,6 @@ export default function LibraryClient() {
 
     {view === "library" && !query && !activeFilters.length && <section className="discovery">
       {renderShelf("Continue", continueBooks)}
-      {renderShelf("Want to Read", wantBooks)}
       {listShelves.map((shelf) => renderShelf(shelf.name, shelf.items))}
       {shelves.slice(0, 2).map((shelf) => renderShelf(shelf.title, shelf.items, shelf.compact))}
       {renderShelf("Recently added", recentlyAdded)}
@@ -787,7 +815,7 @@ export default function LibraryClient() {
         <label><span>Category</span><select value={category} onChange={(event) => { setCategory(event.target.value); setVisible(20); }}><option>All categories</option>{categories.map((item) => <option key={item}>{item}</option>)}</select></label>
         <SearchableFilter label="Series" value={series} allLabel="All series" choices={seriesChoices} onChange={(next) => { setSeries(next); setVisible(20); }} />
         <label><span>Format</span><select value={format} onChange={(event) => { setFormat(event.target.value); setVisible(20); }}><option>All formats</option>{formats.map((item) => <option key={item}>{item}</option>)}</select></label>
-        <label><span>Reading status</span><select value={readingStatus} onChange={(event) => { setReadingStatus(event.target.value); setVisible(20); }}><option>All reading statuses</option><option value="unread">Unread</option><option value="want">Want to Read</option><option value="reading">In progress</option><option value="finished">Finished</option></select></label>
+        <label><span>Reading status</span><select value={readingStatus} onChange={(event) => { setReadingStatus(event.target.value); setVisible(20); }}><option>All reading statuses</option><option value="unread">Unread</option><option value="reading">In progress</option><option value="finished">Finished</option></select></label>
         <label className="readable-check"><input type="checkbox" checked={readableOnly} onChange={(event) => setReadableOnly(event.target.checked)} /><span>Readable on this site</span></label>
         <button className="clear" onClick={clearFilters}>Clear filters</button>
       </div>
@@ -804,7 +832,7 @@ export default function LibraryClient() {
         const state = savedStates[book.id];
         const moreButton = <button className="rr-card-more" aria-label={`Options for ${book.title}`} aria-haspopup="menu" aria-expanded={menuFor?.id === book.id} onClick={(event) => { event.stopPropagation(); const r = event.currentTarget.getBoundingClientRect(); setMenuFor(menuFor?.id === book.id ? null : { id: book.id, x: r.right, y: r.bottom }); }}>⋯</button>;
         return <article className="book" key={book.id}>
-          <button className={isReference(book.id) ? "cover rr-drawn" : "cover"} aria-label={`Open ${book.title}${book.author ? ` by ${book.author}` : ""}`} style={{ "--cover": palette[0], "--ink": palette[1] } as React.CSSProperties} onClick={() => openBook(book)}><img src={coverUrl(book)} alt="" loading="lazy" onLoad={(event) => { if (event.currentTarget.naturalWidth > 8) event.currentTarget.parentElement?.classList.add("has-cover"); else event.currentTarget.hidden = true; }} onError={(event) => { event.currentTarget.hidden = true; }} /><span className="cover-copy">{book.series && <small>{book.series}</small>}<strong>{book.title}</strong>{book.author && <em>{book.author}</em>}</span>{state?.progressLabel && <span className="cover-progress">{state.progressLabel}</span>}</button>
+          <button className={isReference(book.id) ? "cover rr-drawn" : "cover"} aria-label={`Open ${book.title}${book.author ? ` by ${book.author}` : ""}`} style={{ "--cover": palette[0], "--ink": palette[1] } as React.CSSProperties} onClick={() => openBook(book)}><img key={book.downloadedCover} src={coverUrl(book)} alt="" loading={book.downloadedCover ? "eager" : "lazy"} onLoad={(event) => { if (event.currentTarget.naturalWidth > 8) event.currentTarget.parentElement?.classList.add("has-cover"); else event.currentTarget.hidden = true; }} onError={(event) => { event.currentTarget.hidden = true; }} /><span className="cover-copy">{book.series && <small>{book.series}</small>}<strong>{book.title}</strong>{book.author && <em>{book.author}</em>}</span>{state?.progressLabel && <span className="cover-progress">{state.progressLabel}</span>}</button>
           {/* The ⋯ lives in the author row rather than a block below it: that is
               the only way it is guaranteed to sit on the author line whatever
               the title wraps to. The title reserves two lines so the author -
@@ -814,7 +842,7 @@ export default function LibraryClient() {
         </article>;
       })}</div> : (view === "favorites" && !query && activeFilters.length === 0
         // An empty shelf of your own is not a failed search.
-        ? <div className="empty"><b>{myShelf === "favorites" ? "No favorites yet" : myShelf === "want" ? "Nothing on Want to Read yet" : myShelf === "finished" ? "No finished books yet" : "This collection is empty"}</b><p>Use the ⋯ on any book to add it here.</p><button type="button" onClick={() => chooseChromeView("library")}>Browse Library</button></div>
+        ? <div className="empty"><b>{myShelf === "favorites" ? "No favorites yet" : myShelf === "finished" ? "No finished books yet" : "This collection is empty"}</b><p>Use the ⋯ on any book to add it here.</p><button type="button" onClick={() => chooseChromeView("library")}>Browse Library</button></div>
         : <div className="empty"><b>No books found</b><p>Try clearing one or more filters.</p><button onClick={() => { setQuery(""); clearFilters(); }}>Reset search</button></div>)}
       {/* More books arrive as the end of the list comes into view; the button
           stays for keyboards and for browsers without the observer. */}
@@ -828,7 +856,7 @@ export default function LibraryClient() {
             : <a href={`/api/book/${encodeURIComponent(copy.id)}?format=${encodeURIComponent(copy.format)}&download=1`} download>Download ↓</a>}</div></div>)}</div><p className="note">This title combines {selected.copies.length} file{selected.copies.length === 1 ? "" : "s"} into one catalogue entry.</p></ModalDialog></div>}
 
     {reader && <BookReader title={reader.title} file={reader.file} author={currentReaderBook?.author || undefined} coverUrl={currentReaderBook ? coverUrl(currentReaderBook) : undefined} highlights={savedStates[reader.bookId]?.highlights || []} onHighlightsChange={handleHighlightsChange} initialPosition={reader.initialPosition} bookmarks={savedStates[reader.bookId]?.bookmarks || []} onBookmarksChange={handleBookmarksChange} onLocationChange={handleReaderLocation} seriesNavigation={{ previous: readerSeriesIndex > 0 ? readerSeries[readerSeriesIndex - 1]?.title : undefined, next: readerSeriesIndex >= 0 && readerSeriesIndex < readerSeries.length - 1 ? readerSeries[readerSeriesIndex + 1]?.title : undefined, onPrevious: readerSeriesIndex > 0 ? () => openBook(readerSeries[readerSeriesIndex - 1]) : undefined, onNext: readerSeriesIndex >= 0 && readerSeriesIndex < readerSeries.length - 1 ? () => openBook(readerSeries[readerSeriesIndex + 1]) : undefined }} onClose={() => setReader(null)} />}
-    <LibraryChrome view={chromeView} displayMode={displayMode} density={density} sort={sort} filtersOpen={filtersOpen} hidden={Boolean(reader || selected || seriesFocus || editionsFor)} onViewChange={chooseChromeView} onDisplayModeChange={chooseDisplayMode} onDensityChange={chooseDensity} onSortChange={chooseSort} onFiltersOpenChange={setFiltersOpen} onCatalogueChanged={() => setCatalogRevision(value => value + 1)} />
+    <LibraryChrome view={chromeView} displayMode={displayMode} density={density} sort={sort} filtersOpen={filtersOpen} hidden={Boolean(reader || selected || seriesFocus || editionsFor || coverLookup)} onViewChange={chooseChromeView} onDisplayModeChange={chooseDisplayMode} onDensityChange={chooseDensity} onSortChange={chooseSort} onFiltersOpenChange={setFiltersOpen} onCatalogueChanged={() => setCatalogRevision(value => value + 1)} />
     <footer><span>Home Books</span><p>One calm home for your digital shelves. Covers enriched by <a href="https://openlibrary.org" target="_blank" rel="noreferrer">Open Library</a>.</p></footer>
   </main>;
 }

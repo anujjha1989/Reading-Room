@@ -94,7 +94,8 @@ for (const engine of ['chromium','webkit']) test(`${engine}: pause preserves scr
     await new Promise(requestAnimationFrame);
     return y();
   });
-  assert.ok(instant < 560, 'reduced motion follows without easing');
+  assert.ok(instant >= 240 && instant <= 355,
+    `reduced motion puts the sentence near one-third down the 852px viewport, got ${instant}px`);
 
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const boundary = await scroller.evaluate(async el => {

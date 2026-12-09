@@ -713,7 +713,7 @@ type TestWindow = Window & typeof globalThis & {
 
     const textTop = frameBox.top + rect.top;
     const textBottom = textTop + rect.height;
-    const guide = top + height * 0.58;
+    const guide = top + height / 3;
     const reduced = reduceFollowMotion.matches;
     const progress = follow.finished ? 1 : audio.duration > 0 && Number.isFinite(audio.duration)
       ? Math.min(1, audio.currentTime / audio.duration) : 0;

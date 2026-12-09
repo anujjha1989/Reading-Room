@@ -2,7 +2,7 @@ import { reviewBooks, type ShelfBook } from "./homeShelves.ts";
 
 export type RawBook = {
   id: string; title: string; originalTitle?: string; author?: string; series?: string; incomplete?: boolean; workKey?: string;
-  titleCorrected?: boolean; authorCorrected?: boolean;
+  titleCorrected?: boolean; authorCorrected?: boolean; downloadedCover?: string;
   format: string; source: string; collection?: string; category?: string; collections?: string[];
   path?: string; url: string; size?: number; modified?: string;
 };

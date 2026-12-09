@@ -32,8 +32,37 @@ for(const engine of ['chromium','webkit']) test(`${engine}: comfortable/compact 
  await p.locator('.rr-library-dock button[data-view="Favorites"]').click();await p.getByRole('heading',{name:'My Books',exact:true}).waitFor();
  assert.equal(await p.locator('.catalog .results').isVisible(),false);
  assert.equal(await p.locator('footer').isVisible(),false);
- await p.getByRole('tab',{name:'Want to Read',exact:false}).click();await p.getByText('Nothing on Want to Read yet',{exact:true}).waitFor();
+ assert.equal(await p.getByRole('tab',{name:'Want to Read',exact:false}).count(),0);
+ await p.getByText('No favorites yet',{exact:true}).waitFor();
+ await p.setViewportSize({width:393,height:852});
  await p.getByRole('button',{name:'Browse Library',exact:true}).click();await p.locator('.book').first().waitFor();
+ const firstBook = p.locator('.book').filter({hasText:rows[0].title});
+ const firstCover = firstBook.locator('.cover img');
+ const coverFixture = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="180"><rect width="100%" height="100%" fill="red"/></svg>');
+ await p.route(/\/api\/cover\?/, r => new URL(r.request().url()).searchParams.has('revision')
+   ? r.fulfill({contentType:'image/svg+xml',body:coverFixture}) : r.fulfill({status:404}));
+ const expectedLookup = {id:rows[0].id,title:rows[0].title,author:rows[0].author};
+ let requestBody;
+ await p.route('**/api/cover/download', async r => {
+   requestBody = r.request().postDataJSON();
+   await r.fulfill({json:{revision:'12345'}});
+ });
+ const more = firstBook.locator('.rr-card-more');
+ await more.scrollIntoViewIfNeeded();
+ await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+ await more.click();
+ assert.equal(await p.getByRole('menuitem',{name:/Want to Read/}).count(),0);
+ await p.getByRole('menuitem',{name:'Add to Favorites',exact:true}).waitFor();
+ await p.getByRole('menuitem',{name:'Download Cover',exact:true}).click();
+ const lookup = p.getByRole('dialog',{name:'Download cover'});
+ await lookup.getByRole('status').getByText('Cover downloaded.',{exact:true}).waitFor();
+ assert.deepEqual(requestBody,expectedLookup);
+ await lookup.getByRole('button',{name:'Close cover lookup'}).click();
+ await p.waitForFunction(() => {
+   const img = document.querySelector('.book .cover img[src*="revision=12345"]');
+   return img?.naturalWidth === 120 && !img.hidden;
+ });
+ assert.ok((await firstCover.getAttribute('src')).includes('revision=12345'));
  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  assert.deepEqual(errors,[]);
 });

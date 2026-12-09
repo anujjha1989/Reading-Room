@@ -36,6 +36,9 @@ const dataDir = resolve(
 const statePath = process.env.READING_ROOM_STATE || join(dataDir, "library-state.json");
 const backupDir = join(dataDir, "state-backups");
 const coverCachePath = join(dataDir, "cover-cache.json");
+const downloadedCoverDir = join(dataDir, "downloaded-covers");
+const downloadedCovers = new Map();
+const coverDownloads = new Set();
 const titleFixPath = join(dataDir, "title-fixes.json");
 const authorFixPath = join(dataDir, "author-fixes.json");
 // Books whose Drive file is gone. catalog.json is rebuilt from static snapshots
@@ -643,7 +646,10 @@ function rebuildCatalog() {
     if (!t && !a) return b;
     return { ...b, ...(t ? { title: t, titleCorrected: true } : {}), ...(a ? { author: a, authorCorrected: true } : {}) };
   });
-  const merged = tidyCatalog(corrected).rows;
+  const merged = tidyCatalog(corrected).rows.map(book => {
+    const revision = downloadedCovers.get(book.id);
+    return revision ? { ...book, downloadedCover: revision } : book;
+  });
   catalogBuffer = Buffer.from(JSON.stringify(merged));
   catalogGzip = gzipSync(catalogBuffer, { level: 6 });
   catalogEtag = `"${createHash("sha1").update(catalogBuffer).digest("hex").slice(0, 16)}"`;
@@ -841,8 +847,7 @@ async function isPlaceholderCover(file, info) {
   return verdict;
 }
 
-async function sendLocalCover(response, id) {
-  const file = localCoverPath(id);
+async function sendLocalCover(response, file) {
   if (!file) return false;
   let info;
   try {
@@ -870,8 +875,8 @@ async function cover(response, url) {
   const format = (url.searchParams.get("format") || "").toUpperCase();
   if (!title) { response.writeHead(400).end("Missing title"); return; }
 
-  // Local art wins over every remote source, including the Drive thumbnail.
-  if (id && await sendLocalCover(response, id)) return;
+  if (downloadedCovers.has(id) && await sendLocalCover(response, downloadedCoverPath(id))) return;
+  if (await sendLocalCover(response, localCoverPath(id))) return;
 
   const key = `${normalized(title)}|${normalized(author)}`;
   const cached = coverCache.get(key);
@@ -906,6 +911,129 @@ async function cover(response, url) {
   coverCache.set(key, { none: true, at: Date.now(), coverMatcher: 2 });
   scheduleCoverPersist();
   response.writeHead(404, { "cache-control": "public, max-age=300" }).end("Cover unavailable");
+}
+
+const downloadedCoverPath = id => join(downloadedCoverDir, `${id}.jpg`);
+const coverRevision = info => String(info.mtimeMs);
+
+async function loadDownloadedCovers() {
+  let entries;
+  try { entries = await readdir(downloadedCoverDir, { withFileTypes: true }); }
+  catch (error) { if (error.code === "ENOENT") return; throw error; }
+  for (const entry of entries) {
+    const id = basename(entry.name, ".jpg");
+    if (!entry.isFile() || !entry.name.endsWith(".jpg") || !driveIdPattern.test(id)) continue;
+    downloadedCovers.set(id, coverRevision(await stat(downloadedCoverPath(id))));
+  }
+}
+
+async function findAppleBooksCover(title, author) {
+  const term = `${title.replace(/[^\p{L}\p{N}]+/gu, " ")} ${author}`.trim();
+  const query = new URLSearchParams({ term, entity: "ebook", country: "ca", limit: "24" });
+  try {
+    const response = await fetch(`https://itunes.apple.com/search?${query}`, { signal: AbortSignal.timeout(10000) });
+    if (!response.ok) return undefined;
+    const { results } = await response.json();
+    if (!Array.isArray(results)) return undefined;
+    for (const book of results) {
+      if (normalized(book.trackName) !== normalized(title)) continue;
+      if (author && normalized(book.artistName) !== normalized(author) &&
+          !String(book.artistName || "").split(/\s+&\s+/).some(name => normalized(name) === normalized(author))) continue;
+      if (!book.artworkUrl100) continue;
+      const image = new URL(book.artworkUrl100);
+      if (image.protocol !== "https:" || !/^is\d+-ssl\.mzstatic\.com$/.test(image.hostname) ||
+          !image.pathname.endsWith("/100x100bb.jpg")) continue;
+      image.pathname = image.pathname.replace(/100x100bb\.jpg$/, "500x500bb.jpg");
+      return image.href;
+    }
+    return null;
+  } catch { return undefined; }
+}
+
+function jpegHasCoverDimensions(bytes) {
+  if (bytes.length < 256 || bytes.readUInt16BE(0) !== 0xffd8 || bytes.readUInt16BE(bytes.length - 2) !== 0xffd9) return false;
+  for (let at = 2; at + 9 < bytes.length;) {
+    if (bytes[at++] !== 0xff) return false;
+    while (bytes[at] === 0xff) at++;
+    const marker = bytes[at++];
+    if (at + 7 >= bytes.length || marker === 0xda) return false;
+    const length = bytes.readUInt16BE(at);
+    if (length < 2 || at + length > bytes.length) return false;
+    if ([0xc0, 0xc1, 0xc2].includes(marker)) {
+      return length >= 8 && bytes.readUInt16BE(at + 3) >= 64 && bytes.readUInt16BE(at + 5) >= 64;
+    }
+    at += length;
+  }
+  return false;
+}
+
+async function fetchCoverBytes(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (response.status === 404) return null;
+    if (!response.ok || !response.body) return undefined;
+    const parts = [];
+    let bytes = 0;
+    for await (const part of response.body) {
+      bytes += part.length;
+      if (bytes > 4 * 1024 * 1024) return null;
+      parts.push(part);
+    }
+    const image = Buffer.concat(parts, bytes);
+    return jpegHasCoverDimensions(image) ? image : null;
+  } catch { return undefined; }
+}
+
+async function downloadCover(request, response) {
+  if (request.method !== "POST") { response.writeHead(405, { allow: "POST" }).end(); return; }
+  let payload;
+  try { payload = JSON.parse(await readSmallBody(request)); }
+  catch { sendJson(response, 400, { error: "Could not read the book details." }); return; }
+  const { id, title, author } = payload || {};
+  if (typeof id !== "string" || !driveIdPattern.test(id) || !catalog.some(book => book.id === id)) {
+    sendJson(response, 404, { error: "This book is no longer in the library." });
+    return;
+  }
+  if (typeof title !== "string" || !title.trim() || title.length > 400 ||
+      (author !== undefined && (typeof author !== "string" || author.length > 250))) {
+    sendJson(response, 400, { error: "Check the book’s title and author in Update Metadata." });
+    return;
+  }
+  if (coverDownloads.has(id)) { sendJson(response, 409, { error: "A cover search is already running for this book." }); return; }
+  coverDownloads.add(id);
+  try {
+    const found = await resolveFromOpenLibrary(title.trim(), (author || "").trim());
+    const primary = found?.coverId
+      ? await fetchCoverBytes(`https://covers.openlibrary.org/b/id/${found.coverId}-L.jpg?default=false`)
+      : found === undefined ? undefined : null;
+    let image = primary;
+    if (!image) {
+      const alternate = await findAppleBooksCover(title.trim(), (author || "").trim());
+      image = alternate ? await fetchCoverBytes(alternate) : alternate;
+      if (!image) {
+        const unavailable = image === undefined || primary === undefined;
+        sendJson(response, unavailable ? 503 : 404, { error: unavailable
+          ? "A cover source is temporarily unavailable. Try again."
+          : "No matching cover found. Check the title and author in Update Metadata." });
+        return;
+      }
+    }
+    await mkdir(downloadedCoverDir, { recursive: true });
+    const path = downloadedCoverPath(id);
+    const temp = `${path}.${process.pid}.tmp`;
+    try {
+      await writeFile(temp, image);
+      const revision = coverRevision(await stat(temp));
+      await rename(temp, path);
+      downloadedCovers.set(id, revision);
+      rebuildCatalog();
+      sendJson(response, 200, { revision });
+    } finally {
+      await unlink(temp).catch(() => {});
+    }
+  } finally {
+    coverDownloads.delete(id);
+  }
 }
 
 // Background warmer: fills the cover cache and repairs truncated titles.
@@ -1439,6 +1567,7 @@ async function proxyBook(request, response, url) {
 // Routing
 // ---------------------------------------------------------------------------
 await loadLibraryState();
+await loadDownloadedCovers();
 await loadCatalogAndCaches();
 
 function sendHtml(request, response, html, cacheControl = "no-store") {
@@ -1726,6 +1855,7 @@ const handler = async (request, response) => {
       case "/api/library-state": await handleLibraryState(request, response); return;
       case "/api/public-access": await handlePublicAccess(request, response); return;
       case "/api/cover": await cover(response, url); return;
+      case "/api/cover/download": await downloadCover(request, response); return;
       case "/api/meta-fix":
         if (request.method !== "POST") { response.writeHead(405).end("POST only"); return; }
         await metaFix(request, response); return;
