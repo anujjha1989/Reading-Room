@@ -358,15 +358,6 @@ function normalized(value) {
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 
-function similarity(left, right) {
-  const a = new Set(normalized(left).split(" ").filter((w) => w.length > 1));
-  const b = new Set(normalized(right).split(" ").filter((w) => w.length > 1));
-  if (!a.size || !b.size) return 0;
-  let shared = 0;
-  for (const w of a) if (b.has(w)) shared += 1;
-  return shared / Math.min(a.size, b.size);
-}
-
 function sendJson(response, status, value) {
   const body = JSON.stringify(value);
   response.writeHead(status, {
@@ -779,28 +770,41 @@ async function metaFix(request, response) {
     }));
 }
 
-// Resolve a cover (and canonical title) from Open Library. Never throws.
+// Resolve a cover (and canonical title) from Open Library. Undefined means
+// the service is unavailable; null means it answered with no matching work.
 async function resolveFromOpenLibrary(title, author) {
-  try {
-    const query = new URLSearchParams({ title, fields: "title,author_name,cover_i", limit: "5", lang: "en" });
-    if (author) query.set("author", author);
-    const upstream = await fetch(`https://openlibrary.org/search.json?${query}`, {
-      headers: { Accept: "application/json", "User-Agent": "TheReadingRoom/1.1 (personal library)" },
-      signal: AbortSignal.timeout(12000),
-    });
-    if (!upstream.ok) return null;
-    const payload = await upstream.json();
-    const docs = (payload.docs || []).slice().sort((a, b) => {
-      const score = (it) => similarity(title, it.title || "") +
-        (author ? similarity(author, (it.author_name || []).join(" ")) * 0.35 : 0);
-      return score(b) - score(a);
-    });
-    const best = docs[0];
-    if (best && similarity(title, best.title || "") >= 0.62) {
-      return { coverId: best.cover_i || null, olTitle: best.title || null };
-    }
-  } catch { /* offline / rate limited: caller falls back */ }
-  return null;
+  const cleaned = title.replace(/\s*\((?:ISBN(?:-1[03])?:?\s*)?(?:97[89][ -]?)?[0-9 -]{9,16}[0-9X]\)\s*$/i, "").trim();
+  const shortTitle = cleaned.split(/\s*:\s*/, 1)[0];
+  const queries = author ? [...new Set([cleaned, shortTitle])] : [cleaned];
+  let match = null;
+  const deadline = AbortSignal.timeout(12000);
+  for (const candidate of queries) {
+    if (!candidate) continue;
+    try {
+      const query = new URLSearchParams({ title: candidate, fields: "title,author_name,cover_i", limit: "5", lang: "en" });
+      if (author) query.set("author", author);
+      const upstream = await fetch(`https://openlibrary.org/search.json?${query}`, {
+        headers: { Accept: "application/json", "User-Agent": "TheReadingRoom/1.1 (personal library)" },
+        signal: deadline,
+      });
+      if (!upstream.ok) return undefined;
+      const { docs } = await upstream.json();
+      if (!Array.isArray(docs)) return undefined;
+      const wantedTitle = normalized(candidate);
+      const wantedAuthor = normalized(author).replace(/ /g, "");
+      const matches = docs.filter(doc => {
+        const foundTitle = normalized(doc.title);
+        const authorMatches = !wantedAuthor || (doc.author_name || []).some(name => normalized(name).replace(/ /g, "") === wantedAuthor);
+        return authorMatches && (foundTitle === wantedTitle ||
+          normalized(String(doc.title || "").split(/\s*:\s*/, 1)[0]) === wantedTitle ||
+          (isTruncated(title) && foundTitle.startsWith(wantedTitle)));
+      });
+      const best = matches.find(doc => Number.isSafeInteger(doc.cover_i) && doc.cover_i > 0);
+      if (best) return { coverId: best.cover_i, olTitle: best.title };
+      if (!match && matches.length) match = { coverId: null, olTitle: matches[0].title };
+    } catch { return undefined; }
+  }
+  return match;
 }
 
 const OL_FORMATS = new Set(["EPUB", "MOBI", "AZW", "AZW3", "KF8", "CBR", "CBZ", "FB2"]);
@@ -878,7 +882,9 @@ async function cover(response, url) {
     }).end();
     return;
   }
-  if (isFreshMiss(cached)) {
+  const added = id && /^L[0-9a-f]{40}$/.test(id) ? catalog.find(book => book.id === id)?.modified : null;
+  const recentlyImported = added && Date.now() - Date.parse(added) < 7 * 86400_000;
+  if (isFreshMiss(cached) && (cached.coverMatcher === 2 || !recentlyImported)) {
     response.writeHead(404, { "cache-control": "public, max-age=300" }).end("Cover unavailable");
     return;
   }
@@ -893,7 +899,11 @@ async function cover(response, url) {
     }).end();
     return;
   }
-  coverCache.set(key, { none: true, at: Date.now() });
+  if (resolved === undefined) {
+    response.writeHead(503, { "cache-control": "no-store" }).end("Cover search temporarily unavailable");
+    return;
+  }
+  coverCache.set(key, { none: true, at: Date.now(), coverMatcher: 2 });
   scheduleCoverPersist();
   response.writeHead(404, { "cache-control": "public, max-age=300" }).end("Cover unavailable");
 }
@@ -936,9 +946,11 @@ async function runWarmer() {
       cursor += 1;
       await takeSlot();
       const resolved = await resolveFromOpenLibrary(item.title, item.author);
-      coverCache.set(item.key,
-        resolved?.coverId ? { coverId: resolved.coverId } : { none: true, at: Date.now() });
-      scheduleCoverPersist();
+      if (resolved !== undefined) {
+        coverCache.set(item.key,
+          resolved?.coverId ? { coverId: resolved.coverId } : { none: true, at: Date.now(), coverMatcher: 2 });
+        scheduleCoverPersist();
+      }
       if (resolved?.olTitle && isTruncated(item.title) && !titleFixes[item.id]) {
         const stem = item.title.replace(/[\s(_]+$/, "").trim();
         if (normalized(resolved.olTitle).startsWith(normalized(stem)) &&
