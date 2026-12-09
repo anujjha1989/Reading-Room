@@ -12,10 +12,11 @@ type SettingsState = {
   status: ScanStatus;
   gaps: { total: number; withCover: number; noCover: number; noAuthor: number; poorTitle: number };
   catalogueModified: string | null;
+  libgen?: boolean;
 };
 type GapBook = { id: string; title: string; author: string; format: string };
 type GapResult = { count: number; items: GapBook[] };
-type Page = "root" | "sources" | "source" | "add" | "maintenance" | "drop" | "gaps" | "gap-list" | "theme" | "about" | "summaries";
+type Page = "root" | "sources" | "source" | "add" | "maintenance" | "drop" | "gaps" | "gap-list" | "theme" | "about" | "summaries" | "downloads";
 type SummaryQueueItem = { id: string; title: string; author: string; writer: string; status: string };
 type SummarySettings = { active: SummaryQueueItem | null; waiting: SummaryQueueItem[]; writer: "iphone" | "claude"; claudeAvailable: boolean };
 const summarySettingsPath = "/api/app/summaries";
@@ -57,8 +58,94 @@ function Group({ children, label, footer }: { children: ReactNode; label?: strin
   return <section className="rr-settings-section">{label && <h2>{label}</h2>}<div className="rr-settings-rows">{children}</div>{footer && <p className="rr-settings-footer">{footer}</p>}</section>;
 }
 
-type Props = { version: string; closing: boolean; onClose: () => void; onRefresh: () => void; onThemeChange: (theme: Theme) => void };
-export default function SettingsPanel({ version, closing, onClose, onRefresh, onThemeChange }: Props) {
+type EbookResult = {
+  id: string; title: string; author: string; publisher: string;
+  year: string; language: string; size: string;
+};
+
+function EbookDownloads({ dropFolder, onCatalogueChanged }: { dropFolder: string; onCatalogueChanged: () => void }) {
+  const [query, setQuery] = useState("");
+  const [submitted, setSubmitted] = useState("");
+  const [page, setPage] = useState(0);
+  const [books, setBooks] = useState<EbookResult[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [message, setMessage] = useState("");
+  const lifecycle = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    lifecycle.current = controller;
+    return () => controller.abort();
+  }, []);
+
+  async function search(term: string, wantedPage: number) {
+    if (busy || term.trim().length < 3) return;
+    setBusy("Searching LibGen…");
+    setMessage("");
+    try {
+      const params = new URLSearchParams({ q: term, page: String(wantedPage) });
+      const result = await api<{ books: EbookResult[]; hasMore: boolean }>(`/api/settings/ebook-search?${params}`, { signal: lifecycle.current?.signal });
+      setSubmitted(term);
+      setPage(wantedPage);
+      setBooks(old => wantedPage === 1 ? result.books : [...new Map([...old, ...result.books].map(book => [book.id, book])).values()]);
+      setHasMore(result.hasMore && wantedPage < 20);
+      if (!result.books.length) setMessage(wantedPage === 1 ? "No EPUBs found on this page. Try the title and surname together." : "This page had no new EPUB results.");
+    } catch (error) {
+      if (!lifecycle.current?.signal.aborted) setMessage(error instanceof Error ? error.message : "Search failed.");
+    } finally { setBusy(""); }
+  }
+
+  async function download(book: EbookResult) {
+    if (busy) return;
+    const signal = lifecycle.current?.signal;
+    setBusy("Downloading and verifying EPUB…");
+    setMessage("");
+    try {
+      const job = await api<{ id: string; indexed: boolean }>("/api/settings/ebook-import", { ...post({ id: book.id }), signal });
+      if (!job.indexed) {
+        setBusy("Adding the EPUB to your library…");
+        let indexed = false;
+        for (let attempt = 0; attempt < 42 && !signal?.aborted; attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 1800));
+          // Applying a new catalogue briefly restarts the Pi's web service.
+          const progress = await api<{ indexed: boolean; status: string }>(`/api/settings/ebook-import?id=${job.id}`, { signal }).catch(() => null);
+          if (!progress) continue;
+          if (progress.indexed) { indexed = true; break; }
+          if (attempt >= 3 && progress.status === "failed") break;
+        }
+        if (!indexed) {
+          setMessage("EPUB saved. If it does not appear, use Sync new additions.");
+          return;
+        }
+      }
+      setMessage("EPUB is in your library.");
+      onCatalogueChanged();
+    } catch (error) {
+      if (!signal?.aborted) setMessage(error instanceof Error ? error.message : "Could not import the EPUB.");
+    } finally { setBusy(""); }
+  }
+
+  return <>
+    <Group footer={`EPUBs are saved to ${dropFolder}.`}>
+      <form className="rr-settings-form" onSubmit={event => { event.preventDefault(); void search(query.trim(), 1); }}>
+        <label htmlFor="rr-ebook-query">Book title or author</label>
+        <input id="rr-ebook-query" type="search" value={query} onChange={event => setQuery(event.target.value)} maxLength={120} />
+        <button type="submit" className="rr-settings-primary" disabled={Boolean(busy) || query.trim().length < 3}>Search LibGen</button>
+      </form>
+    </Group>
+    {(busy || message) && <p className="rr-settings-footer" role="status">{busy || message}</p>}
+    {books.length > 0 && <Group label="EPUB results">
+      {books.map(book => <Row key={book.id} title={book.title} sub={[book.author, book.publisher, book.year, book.language, book.size].filter(Boolean).join(" · ")}
+        value="Download" disabled={Boolean(busy)} onClick={() => { void download(book); }} />)}
+    </Group>}
+    {hasMore && <div className="rr-settings-actions">
+      <button type="button" className="rr-settings-secondary" disabled={Boolean(busy)} onClick={() => { void search(submitted, page + 1); }}>More results</button>
+    </div>}
+  </>;
+}
+
+type Props = { version: string; closing: boolean; onClose: () => void; onRefresh: () => void; onCatalogueChanged: () => void; onThemeChange: (theme: Theme) => void };
+export default function SettingsPanel({ version, closing, onClose, onRefresh, onCatalogueChanged, onThemeChange }: Props) {
   const [state, setState] = useState<SettingsState | null>(null);
   const [error, setError] = useState("");
   const [page, setPage] = useState<Page>("root");
@@ -175,7 +262,7 @@ export default function SettingsPanel({ version, closing, onClose, onRefresh, on
     return `${number(state.gaps.total)} books · catalogue updated ${when}${counts}`;
   };
 
-  const titles: Record<Page, string> = { root: "Settings", sources: "Library sources", source: source?.name || "Source", add: "Add a folder", maintenance: "Library maintenance", drop: "Drop folder", gaps: "Metadata & artwork", "gap-list": gap?.title || "Books", theme: "Appearance", about: "About", summaries: "Summaries" };
+  const titles: Record<Page, string> = { root: "Settings", sources: "Library sources", source: source?.name || "Source", add: "Add a folder", maintenance: "Library maintenance", drop: "Drop folder", gaps: "Metadata & artwork", "gap-list": gap?.title || "Books", theme: "Appearance", about: "About", summaries: "Summaries", downloads: "Find EPUBs" };
   const action = (label: string, onClick: () => void, secondary = false, disabled = false) => <button type="button" className={secondary ? "rr-settings-secondary" : "rr-settings-primary"} onClick={onClick} disabled={busy || disabled}>{label}</button>;
 
   return <div ref={overlay} id="rr-settings-overlay" className={`rr-settings${closing ? " rr-settings-closing" : ""}`} role="dialog" aria-modal="true" aria-label="Library settings">
@@ -187,6 +274,7 @@ export default function SettingsPanel({ version, closing, onClose, onRefresh, on
       </header>
       {error && !state ? <p className="rr-settings-footer" role="alert">Could not load settings: {error} {action("Retry", () => { void reload(); }, true)}</p> : !state ? <p className="rr-settings-footer">Loading settings…</p> : <>
         {page === "root" && <><Group>
+          {state.libgen && <Row icon="book" title="Find EPUBs" sub="Search LibGen and import to your library" onClick={() => setPage("downloads")} />}
           <Row icon="folder" title="Library sources" sub={`${state.sources.length} folder${state.sources.length === 1 ? "" : "s"}${state.sources.filter((item) => !item.enabled).length ? ` · ${state.sources.filter((item) => !item.enabled).length} paused` : ""}`} onClick={() => setPage("sources")} />
           <Row icon="refresh" title="Library maintenance" sub={state.status?.state === "running" ? state.status.message || "Scan in progress" : state.status?.state === "failed" ? state.status.message || "Last scan failed" : `${number(state.gaps.total)} books · ${number(state.gaps.withCover)} with artwork`} onClick={() => setPage("maintenance")} />
           <Row icon="chart" title="Metadata & artwork" sub={`${number(state.gaps.noCover)} without artwork · ${number(state.gaps.noAuthor)} without an author`} onClick={() => setPage("gaps")} />
@@ -194,6 +282,7 @@ export default function SettingsPanel({ version, closing, onClose, onRefresh, on
           {nativeApp && summaries && <Row icon="book" title="Summaries" sub={`${summaries.active ? "Writing · " : ""}${summaries.waiting.length} waiting`} onClick={() => setPage("summaries")} />}
           <Row icon="info" title="About" sub="How this works" onClick={() => setPage("about")} />
         </Group><div className="rr-settings-actions">{action("Refresh Library", onRefresh)}</div></>}
+        {page === "downloads" && <EbookDownloads dropFolder={state.dropFolder} onCatalogueChanged={onCatalogueChanged} />}
         {page === "summaries" && <>
           {summaryError && <p className="rr-settings-footer" role="alert">{summaryError}</p>}
           {!summaries ? <p className="rr-settings-footer">Loading summaries…</p> : <>

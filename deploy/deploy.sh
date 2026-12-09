@@ -165,7 +165,7 @@ if [ "$TEST_SCOPE" = full ]; then
   node deploy/check-reference-room.mjs &&
   node deploy/check-haptics.mjs)
 (cd "$BUILD_DIR" && node --test tests/browser/design-refinements.test.mjs)
-(cd "$BUILD_DIR" && node --test --test-concurrency=1 tests/browser/encoded-toc.test.mjs tests/browser/reliability.test.mjs tests/browser/mobi-narration.test.mjs tests/browser/shelf-card-layout.test.mjs tests/browser/continuous-scroll.test.mjs tests/browser/reader-controls.test.mjs tests/browser/book-pages.test.mjs tests/browser/narration-position.test.mjs tests/browser/narration-buffer.test.mjs tests/browser/narration-locked-screen.test.mjs tests/browser/reader-control-consistency.test.mjs tests/browser/shrunk-book-text.test.mjs tests/browser/desktop-navigation.test.mjs tests/browser/desktop-reader-input.test.mjs)
+(cd "$BUILD_DIR" && node --test --test-concurrency=1 tests/browser/ebook-downloads.test.mjs tests/browser/encoded-toc.test.mjs tests/browser/reliability.test.mjs tests/browser/mobi-narration.test.mjs tests/browser/shelf-card-layout.test.mjs tests/browser/continuous-scroll.test.mjs tests/browser/reader-controls.test.mjs tests/browser/book-pages.test.mjs tests/browser/narration-position.test.mjs tests/browser/narration-buffer.test.mjs tests/browser/narration-locked-screen.test.mjs tests/browser/reader-control-consistency.test.mjs tests/browser/shrunk-book-text.test.mjs tests/browser/desktop-navigation.test.mjs tests/browser/desktop-reader-input.test.mjs)
 elif [ "$TEST_SCOPE" = epub-loading-contrast ]; then
   (cd "$BUILD_DIR" && node deploy/check-contrast.mjs && node deploy/check-reader-consolidation.mjs && node --test --test-concurrency=1 tests/browser/encoded-toc.test.mjs)
 elif [ "$TEST_SCOPE" = reader-controls ]; then
@@ -184,7 +184,7 @@ for name in "${PUBLIC_FILES[@]}"; do
   cp "public/$name" "$BUILD_DIR/dist/stage/$name"
 done
 cp server/standalone-server.mjs server/rr-settings.mjs server/rr-tts.mjs server/synthesis-queue.mjs server/piper-pool.mjs server/wav-cache.mjs server/request-guard.mjs "$BUILD_DIR/dist/stage/"
-cp server/voice-worker-pool.mjs server/kokoro.mjs server/kokoro-worker.py "$BUILD_DIR/dist/stage/"
+cp server/voice-worker-pool.mjs server/kokoro.mjs server/kokoro-worker.py server/libgen-epub.py "$BUILD_DIR/dist/stage/"
 cp ops/pi/lib/rr-catalog-rebuild.sh "$BUILD_DIR/dist/stage/"
 cp ops/pi/tools/rr-cover-extract.py "$BUILD_DIR/dist/stage/"
 
@@ -249,7 +249,7 @@ for document in index.html sw.js; do
   remote_hash=$("${SSH[@]}" "$PI" "sha256sum $NEW_DIR/site/$document | cut -d' ' -f1")
   [ "$local_hash" = "$remote_hash" ] || fail "$document did not reach the live candidate"
 done
-for server_file in standalone-server.mjs rr-settings.mjs rr-tts.mjs synthesis-queue.mjs piper-pool.mjs wav-cache.mjs request-guard.mjs voice-worker-pool.mjs kokoro.mjs kokoro-worker.py; do
+for server_file in standalone-server.mjs rr-settings.mjs rr-tts.mjs synthesis-queue.mjs piper-pool.mjs wav-cache.mjs request-guard.mjs voice-worker-pool.mjs kokoro.mjs kokoro-worker.py libgen-epub.py; do
   local_hash=$(shasum -a 256 "server/$server_file" | awk '{print $1}')
   remote_hash=$("${SSH[@]}" "$PI" "sha256sum $NEW_DIR/$server_file | cut -d' ' -f1")
   [ "$local_hash" = "$remote_hash" ] || fail "$server_file did not reach the live release"

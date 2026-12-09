@@ -18,6 +18,7 @@ STAGE=$HOME/rr-deploy/stage
 DROP=$HOME/.config/systemd/user/home-books.service.d/release.conf
 NODE=/usr/local/bin/node
 SERVICE=home-books
+LIBGEN_DROP="/mnt/seagate/ReadingRoom/library/Books/Archive/New Imports"
 SERVER_FILES=(standalone-server.mjs rr-settings.mjs rr-tts.mjs synthesis-queue.mjs piper-pool.mjs wav-cache.mjs request-guard.mjs voice-worker-pool.mjs kokoro.mjs)
 PUBLIC_FILES=(favicon.svg home-books-icon.svg icon-192.png icon-512.png apple-touch-icon.png manifest.webmanifest)
 
@@ -29,6 +30,9 @@ write_drop() {
   mkdir -p "$(dirname "$DROP")"
   printf '[Service]\nWorkingDirectory=%s\nExecStart=\nExecStart=%s %s/standalone-server.mjs\nEnvironment=READING_ROOM_SITE=%s/site\n' \
     "$dir" "$NODE" "$dir" "$dir" > "$DROP.tmp"
+  if [ -f "$dir/libgen-epub.py" ] && [ -d "$LIBGEN_DROP" ]; then
+    printf 'Environment="READING_ROOM_LIBGEN_DROP=%s"\nReadWritePaths="%s"\n' "$LIBGEN_DROP" "$LIBGEN_DROP" >> "$DROP.tmp"
+  fi
   mv "$DROP.tmp" "$DROP"
 }
 
@@ -68,6 +72,10 @@ validate_stage() {
     [ -f "$STAGE/kokoro.mjs" ] && [ -f "$STAGE/kokoro-worker.py" ] || die "missing Kokoro engine"
     /usr/bin/python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$STAGE/kokoro-worker.py"
   fi
+  if grep -q 'libgen-epub.py' "$STAGE/rr-settings.mjs"; then
+    [ -f "$STAGE/libgen-epub.py" ] || die "missing LibGen EPUB worker"
+    /usr/bin/python3 -c 'import ast,bs4,sys; ast.parse(open(sys.argv[1]).read())' "$STAGE/libgen-epub.py"
+  fi
   for name in "${SERVER_FILES[@]}"; do
     [ ! -f "$STAGE/$name" ] || "$NODE" --check "$STAGE/$name" >/dev/null
   done
@@ -92,7 +100,7 @@ install_release() {
   partial=$RELEASES/.home-books-v$version.partial
   rm -rf "$partial"
   rsync -a --exclude='tmp*' --exclude='._*' "$live/" "$partial/"
-  for name in "${SERVER_FILES[@]}" kokoro-worker.py; do
+  for name in "${SERVER_FILES[@]}" kokoro-worker.py libgen-epub.py; do
     [ ! -f "$STAGE/$name" ] || install -m 0644 "$STAGE/$name" "$partial/$name"
   done
   # Hashed assets are additive: phones still holding the old page keep working.

@@ -19,6 +19,7 @@ type Props = {
   onDensityChange: (density: "comfortable" | "compact") => void;
   onSortChange: (sort: LibrarySortMode) => void;
   onFiltersOpenChange: (open: boolean) => void;
+  onCatalogueChanged: () => void;
 };
 
 const sortOptions: Array<{ value: LibrarySortMode; label: string }> = [
@@ -128,7 +129,7 @@ export default function LibraryChrome(props: Props) {
     <nav className="rr-library-dock" aria-label="Home Books navigation" hidden={props.hidden}>
       {(["home", "library", "favorites"] as const).map((item) => <button type="button" data-view={item[0].toUpperCase() + item.slice(1)} aria-label={item === "library" ? "Browse full library" : item === "favorites" ? "My Books" : item[0].toUpperCase() + item.slice(1)} aria-current={props.view === item ? "page" : undefined} key={item} onClick={() => props.onViewChange(item)}><Icon name={item} /><span>{item === "favorites" ? "My Books" : item[0].toUpperCase() + item.slice(1)}</span></button>)}
     </nav>
-    {settingsMounted && <SettingsPanel version={version} closing={settingsClosing} onClose={closeSettings} onRefresh={() => { closeSettings(); location.reload(); }} onThemeChange={(theme) => {
+    {settingsMounted && <SettingsPanel version={version} closing={settingsClosing} onClose={closeSettings} onRefresh={() => { closeSettings(); location.reload(); }} onCatalogueChanged={props.onCatalogueChanged} onThemeChange={(theme) => {
       if (theme === "system") delete document.documentElement.dataset.rrTheme;
       else document.documentElement.dataset.rrTheme = theme;
     }} />}

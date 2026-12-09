@@ -1708,7 +1708,8 @@ const handler = async (request, response) => {
         break;
       case "/api/settings/state": case "/api/settings/sources":
       case "/api/settings/scan": case "/api/settings/gaps":
-        if (await settingsRoute(request, response, url)) return;
+      case "/api/settings/ebook-search": case "/api/settings/ebook-import":
+        if (await settingsRoute(request, response, url, (id) => catalog.some(book => book.id === id))) return;
         break;
       case "/api/library-state": await handleLibraryState(request, response); return;
       case "/api/public-access": await handlePublicAccess(request, response); return;
