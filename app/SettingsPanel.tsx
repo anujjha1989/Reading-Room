@@ -89,7 +89,9 @@ function EbookDownloads({ dropFolder, onCatalogueChanged }: { dropFolder: string
       setPage(wantedPage);
       setBooks(old => wantedPage === 1 ? result.books : [...new Map([...old, ...result.books].map(book => [book.id, book])).values()]);
       setHasMore(result.hasMore && wantedPage < 20);
-      if (!result.books.length) setMessage(wantedPage === 1 ? "No EPUBs found on this page. Try the title and surname together." : "This page had no new EPUB results.");
+      if (!result.books.length) setMessage(result.hasMore && wantedPage < 20
+        ? "No English EPUBs on this page. Try More results."
+        : wantedPage === 1 ? "No English EPUBs found. Try the title and surname together." : "No more English EPUBs found.");
     } catch (error) {
       if (!lifecycle.current?.signal.aborted) setMessage(error instanceof Error ? error.message : "Search failed.");
     } finally { setBusy(""); }
@@ -130,15 +132,17 @@ function EbookDownloads({ dropFolder, onCatalogueChanged }: { dropFolder: string
       <form className="rr-settings-form" onSubmit={event => { event.preventDefault(); void search(query.trim(), 1); }}>
         <label htmlFor="rr-ebook-query">Book title or author</label>
         <input id="rr-ebook-query" type="search" value={query} onChange={event => setQuery(event.target.value)} maxLength={120} />
-        <button type="submit" className="rr-settings-primary" disabled={Boolean(busy) || query.trim().length < 3}>Search LibGen</button>
+        <div className="rr-settings-actions rr-ebook-search-actions">
+          <button type="submit" className="rr-settings-primary" disabled={Boolean(busy) || query.trim().length < 3}>Search LibGen</button>
+        </div>
       </form>
     </Group>
     {(busy || message) && <p className="rr-settings-footer" role="status">{busy || message}</p>}
-    {books.length > 0 && <Group label="EPUB results">
+    {books.length > 0 && <Group label="English EPUB results">
       {books.map(book => <Row key={book.id} title={book.title} sub={[book.author, book.publisher, book.year, book.language, book.size].filter(Boolean).join(" · ")}
         value="Download" disabled={Boolean(busy)} onClick={() => { void download(book); }} />)}
     </Group>}
-    {hasMore && <div className="rr-settings-actions">
+    {hasMore && <div className="rr-settings-actions rr-ebook-pagination">
       <button type="button" className="rr-settings-secondary" disabled={Boolean(busy)} onClick={() => { void search(submitted, page + 1); }}>More results</button>
     </div>}
   </>;

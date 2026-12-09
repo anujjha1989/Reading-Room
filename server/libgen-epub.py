@@ -80,6 +80,9 @@ def parse_search(document):
                           if field.get_text(strip=True).casefold() == "epub"), -1)
         if extension < 7 or extension + 1 >= len(fields):
             continue
+        language = fields[extension - 3].get_text(" ", strip=True)
+        if language.casefold() != "english":
+            continue
         for link in fields[extension + 1].find_all("a", href=True):
             url = urljoin(ORIGIN, link["href"])
             parsed = urlparse(url)
@@ -95,7 +98,7 @@ def parse_search(document):
                     "author": fields[extension - 6].get_text(" ", strip=True)[:160],
                     "publisher": fields[extension - 5].get_text(" ", strip=True)[:100],
                     "year": fields[extension - 4].get_text(" ", strip=True)[:12],
-                    "language": fields[extension - 3].get_text(" ", strip=True)[:45],
+                    "language": "English",
                     "size": fields[extension - 1].get_text(" ", strip=True)[:30],
                 }
             break

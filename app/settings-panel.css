@@ -7,6 +7,7 @@
   --settings-muted: #737378;
   --settings-line: #e5e5ea;
   overflow-y: auto;
+  height: 100dvh;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   background: var(--settings-paper);
@@ -33,7 +34,7 @@ html[data-rr-theme="dark"] #rr-settings-overlay.rr-settings {
   }
 }
 .rr-settings * { box-sizing: border-box; }
-.rr-settings-wrap { max-width: 620px; min-height: 100%; margin: 0 auto; padding-bottom: 40px; }
+.rr-settings-wrap { max-width: 620px; min-height: 100%; margin: 0 auto; padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px)); }
 /* Keep the existing modal/focus owner; only bound its desktop presentation. */
 @media (width >= 1000px) and (height >= 600px) {
   #rr-settings-overlay.rr-settings {
@@ -74,6 +75,12 @@ button.rr-settings-row:hover { background: color-mix(in srgb, var(--settings-ink
 .rr-settings-actions button { flex: 1; padding: 13px 18px; border-radius: 11px; border: 1px solid var(--settings-ink); font: 550 15px/1.4 system-ui, sans-serif; cursor: pointer; }
 .rr-settings-primary { background: var(--settings-ink); color: var(--settings-paper); }
 .rr-settings-secondary { background: transparent; color: var(--settings-ink); }
+.rr-ebook-search-actions { padding: 4px 0 0; }
+.rr-ebook-pagination {
+  position: sticky; bottom: 0; z-index: 1;
+  padding: 12px 14px calc(16px + env(safe-area-inset-bottom, 0px));
+  background: var(--settings-paper);
+}
 .rr-settings button:disabled { opacity: .5; cursor: default; }
 .rr-settings-form { display: flex; flex-direction: column; gap: 6px; padding: 16px; }
 .rr-settings-form label { font-weight: 550; }
