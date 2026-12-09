@@ -20,6 +20,7 @@ test("server-renders the ebook library", async () => {
   assert.match(html, /name="rr-react-library-chrome" content="1"/);
   const viewports = html.match(/<meta\b[^>]*name="viewport"[^>]*>/g) ?? [];
   assert.equal(viewports.length, 1, "One source-owned viewport declaration");
+  assert.match(viewports[0], /maximum-scale=1, user-scalable=no/, "Home Books sets a fixed page scale");
   assert.match(viewports[0], /viewport-fit=cover/, "iOS safe-area layout must survive source generation");
   assert.match(html, /Continue/);
   assert.match(html, /aria-label="Home Books home"/);

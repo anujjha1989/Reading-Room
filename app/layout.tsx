@@ -28,5 +28,5 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   // The tiny theme boot script sets data-rr-theme before React hydrates so the
   // first paint never flashes the wrong colour. That intentional client-only
   // attribute is the one permitted hydration difference at the document root.
-  return <html lang="en" suppressHydrationWarning><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" /><meta name="rr-react-library-chrome" content="1" /><script id="rr-theme-boot" dangerouslySetInnerHTML={{ __html: themeBoot }} /><link rel="preconnect" href="https://covers.openlibrary.org" /><link rel="preconnect" href="https://openlibrary.org" /></head><body><AppLifecycle />{children}</body></html>;
+  return <html lang="en" suppressHydrationWarning><head><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" /><meta name="rr-react-library-chrome" content="1" /><script id="rr-theme-boot" dangerouslySetInnerHTML={{ __html: themeBoot }} /><link rel="preconnect" href="https://covers.openlibrary.org" /><link rel="preconnect" href="https://openlibrary.org" /></head><body><AppLifecycle />{children}</body></html>;
 }

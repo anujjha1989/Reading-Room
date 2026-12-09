@@ -48,6 +48,12 @@ for (const engine of ["chromium", "webkit"]) test(`${engine}: download a selecte
   await page.goto(preview.url);
   await page.getByRole("button", { name: "Library settings" }).click();
   await page.getByRole("button", { name: /Find EPUBs/ }).click();
+  const pinch = await page.getByRole("searchbox").evaluate(input => ({
+    touchAction: getComputedStyle(document.querySelector("#rr-settings-overlay")).touchAction,
+    canceled: ["gesturestart", "gesturechange"].every(type =>
+      !input.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }))),
+  }));
+  assert.deepEqual(pinch, { touchAction: "pan-y", canceled: true });
   await page.getByRole("searchbox", { name: "Book title or author" }).fill("Disgrace Coetzee");
   await page.getByRole("button", { name: "Search LibGen" }).click();
   const more = page.getByRole("button", { name: "More results" });
