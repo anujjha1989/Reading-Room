@@ -15,6 +15,7 @@ type FoliateView = Element & { renderer?: FoliateRenderer; next: () => void | Pr
 type ReaderState = {
   doc: NarrationDocument;
   mode: "scroll" | "pages";
+  followScroller?: () => Element | null;
   frame?: HTMLIFrameElement;
   visible: (range: Range) => boolean;
   turn: () => void | Promise<void>;
@@ -166,8 +167,9 @@ type TestWindow = Window & typeof globalThis & {
         visible: () => true, turn: () => undefined, reveal: () => undefined };
     }
     var v = document.querySelector<FoliateView>("foliate-view");
-    if (v && v.renderer && typeof v.renderer.getContents === "function") {
-      var c = v.renderer.getContents()[0];
+    const renderer = v?.renderer;
+    if (v && renderer && typeof renderer.getContents === "function") {
+      var c = renderer.getContents()[0];
       if (c && c.doc && c.doc.body) {
         // In pages mode foliate's iframe is the visible page, so its own
         // viewport is the frame of reference. In scroll mode the iframe is as
@@ -183,6 +185,7 @@ type TestWindow = Window & typeof globalThis & {
           doc: c.doc,
           mode: readingMode(),
           frame: foliateFrame || undefined,
+          followScroller: () => renderer.shadowRoot?.getElementById("container") ?? null,
           visible: function (range: Range) { return foliateFrame ? visibleInHost(foliateFrame, range) : visibleInDoc(c.doc, range); },
           turn: function () { return v!.next(); },
           reveal: function (range: Range) {
@@ -205,7 +208,6 @@ type TestWindow = Window & typeof globalThis & {
             // So: attempt it, catch async failure properly, then measure whether
             // the sentence actually ended up under the header and fall back to
             // scrolling the container directly if it did not.
-            var renderer = v!.renderer!;
             try {
               var p = renderer.scrollToAnchor(range, false);
               if (p && typeof p.catch === "function") p.catch(function () {});
@@ -638,10 +640,7 @@ type TestWindow = Window & typeof globalThis & {
     return r.bottom > 0 ? r.bottom : 0;
   }
 
-  // Narration follows the text inside one band: the same clear gap below the
-  // notch (or header) as above the Home indicator. A sentence is brought to
-  // the top edge of the band, and the page moves on only when the sentence
-  // being read would cross its bottom edge.
+  // Leave room for the reader controls and the device safe areas.
   var FOLLOW_GAP = 24;
   var insetProbe: HTMLElement | null = null;
   function safeInset(side: "top" | "bottom") {
@@ -669,36 +668,60 @@ type TestWindow = Window & typeof globalThis & {
            right > 0 && left < window.innerWidth - 1;
   }
 
-  // Wait until the active sentence reaches the final part of the viewport.
-  // The old 50% boundary made the page jump while the highlight was midway
-  // down the screen; the reveal band is now the same small gap used at the top.
-  //
-  // The frame of reference has to match the mode's own visibility test. In
-  // epub.js scrolled mode the iframe is as tall as the whole chapter and the
-  // host window scrolls, so measuring against the iframe's height - as the
-  // first version of this did - made almost everything look "comfortable",
-  // no reveal ever fired, and playback fell through to page turns that loop
-  // back to the top of the section.
-  function comfortablyVisible(state: ReaderState, range: Range) {
-    if (!isVisible(state, range)) return false;
-    var r;
-    try { r = range.getBoundingClientRect(); } catch (e) { return false; }
-    if (!r) return false;
+  let scrollFollow: { frame: HTMLIFrameElement; scroller: Element; range: Range; epoch: number } | null = null;
+  const reduceFollowMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-    if (state.frame) {
-      // Host coordinates: map the range through the iframe's own offset.
-      var f;
-      try { f = state.frame.getBoundingClientRect(); } catch (e) { return true; }
-      var top = f.top + r.top, bottom = f.top + r.bottom;
-      var head = headerBottom();
-      return top >= head - 2 && bottom <= followBottom();
+  function followSentence(state: ReaderState, range: Range, mine: number) {
+    scrollFollow = null;
+    if (state.mode !== "scroll" || !state.frame || detached) return;
+    const frame = state.frame;
+    const host = state.followScroller?.() ?? scrollableAncestor(frame);
+    const inner = state.doc.scrollingElement;
+    const scroller = host.scrollHeight > host.clientHeight + 4 ? host : inner;
+    if (scroller) scrollFollow = { frame, scroller, range, epoch: mine };
+  }
+
+  function followSpokenText(elapsed: number) {
+    const follow = scrollFollow;
+    const audio = rrTtsAudio;
+    if (!follow || follow.epoch !== epoch || paused || detached || Date.now() < manualScrollUntil ||
+        !follow.frame.isConnected || !audio || audio.paused || audio.ended || audio.readyState < 2) return;
+
+    const { frame, scroller, range } = follow;
+    const rect = range.getBoundingClientRect();
+    if (!rect.height) return;
+    const frameBox = frame.getBoundingClientRect();
+    const viewport = scroller === document.scrollingElement ? null
+      : scroller.ownerDocument === document ? scroller.getBoundingClientRect() : frameBox;
+    const top = Math.max(followTop(), viewport?.top ?? 0);
+    const bottom = Math.min(followBottom(), viewport?.bottom ?? window.innerHeight);
+    const height = bottom - top;
+    if (height <= 0) return;
+
+    const textTop = frameBox.top + rect.top;
+    const textBottom = textTop + rect.height;
+    const guide = top + height * 0.58;
+    let delta: number;
+    if (rect.height <= height) {
+      // Lead the voice toward the middle of the viewport. Keep the whole
+      // highlight readable when it fits, including at large font sizes.
+      delta = textTop < top ? textTop - top : Math.max(0, Math.min(textBottom - guide, textTop - top));
+    } else {
+      // A single clip can span the viewport at very large text sizes. Use
+      // elapsed clip time to follow it approximately from start to finish.
+      const progress = audio.duration > 0 && Number.isFinite(audio.duration)
+        ? Math.min(1, audio.currentTime / audio.duration) : 0;
+      const spokenY = textTop + rect.height * progress;
+      delta = spokenY < top ? spokenY - top : Math.max(0, spokenY - guide);
     }
 
-    // foliate: the iframe is the visible page, so its viewport is correct.
-    var doc = state.doc;
-    var h = (doc && (doc.documentElement.clientHeight || doc.body.clientHeight)) || 0;
-    if (!h) return true;
-    return r.top >= -2 && r.bottom <= h * 0.88;
+    if (Math.abs(delta) < 1) return;
+    const offscreen = textBottom <= top || textTop >= bottom;
+    // Ease in small frame-by-frame increments. An offscreen anchor, such
+    // as after manual scrolling, can be recovered immediately.
+    const move = offscreen || reduceFollowMotion.matches ? delta
+      : Math.sign(delta) * Math.min(Math.abs(delta), Math.max(1, Math.abs(delta) * elapsed / 120));
+    scroller.scrollTop += move;
   }
 
   function visibleInDoc(doc: NarrationDocument, range: Range) {
@@ -712,15 +735,6 @@ type TestWindow = Window & typeof globalThis & {
 
   function isVisible(state: ReaderState, range: Range) {
     return state.visible ? state.visible(range) : visibleInDoc(state.doc, range);
-  }
-
-  async function waitUntilVisible(state: ReaderState, range: Range, timeout: number, mine: number) {
-    for (var waited = 0; waited < timeout; waited += TURN_SETTLE) {
-      if (!playing || paused || mine !== epoch) return false;
-      if (isVisible(state, range)) return true;
-      await sleep(TURN_SETTLE);
-    }
-    return playing && !paused && mine === epoch && isVisible(state, range);
   }
 
   // With the screen locked iOS stops running layout: getBoundingClientRect
@@ -743,10 +757,13 @@ type TestWindow = Window & typeof globalThis & {
     if (frameLoop || typeof requestAnimationFrame !== "function") return;
     frameLoop = true;
     var tick = function () {
-      lastFrameAt = Date.now();
+      const now = Date.now();
+      const elapsed = Math.min(34, now - lastFrameAt);
+      lastFrameAt = now;
       if (!playing) { frameLoop = false; return; }
       // Frames are flowing again: put a chapter reached in the dark on the page.
       if (detached) void reattach();
+      else followSpokenText(elapsed);
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -760,29 +777,9 @@ type TestWindow = Window & typeof globalThis & {
   async function bringIntoView(state: ReaderState, item: QueueItem, mine: number) {
     if (!playing || paused || mine !== epoch) return false;
     if (screenAsleep()) return true;
-    // In scroll mode "visible" is not enough: a sentence sitting on the last
-    // line still counts, so reveal only once it enters the lower safety band.
-    // This keeps most of a page stable instead of snapping at its midpoint.
-    if (state.mode === "scroll" && state.reveal) {
-      if (comfortablyVisible(state, item.range)) return true;
-      // A finger drag or wheel belongs to the reader. Do not have narration
-      // immediately yank the chapter back underneath them; keep speaking and
-      // resume visual following only after the interaction has settled.
-      if (Date.now() < manualScrollUntil) return true;
-      state.reveal(item.range);
-      await waitUntilVisible(state, item.range, 280, mine);
-      if (!playing || paused || mine !== epoch) return false;
-      // Report success either way. Returning false here made step() null the
-      // queue and restart from the first visible sentence - which, right after
-      // a scroll, is the top of the page. That was the loop: read to the
-      // bottom, fail the check, jump back up, read the same text again.
-      //
-      // A reveal that does not land is not a reason to stop or rewind: the
-      // sentence is still the correct next one, so speak it and let the next
-      // reveal catch up. Only a genuine end of section advances, via the
-      // cursor running past the queue.
-      return true;
-    }
+    // Continuous following tracks the active clip while it plays.
+    if (state.mode === "scroll") return true;
+
     // Paginated: never scroll. Doing so fights the pagination engine and was
     // the source of both skipped text and visible bouncing on iOS - page turns
     // below are the only way to move.
@@ -876,6 +873,7 @@ type TestWindow = Window & typeof globalThis & {
 
     if (!detached) highlight(state.doc, item.range);
     announce("sentence", state.doc, item.range);
+    followSentence(state, item.range, mine);
     speak(item.text, mine, state.doc);
   }
 
@@ -1098,7 +1096,7 @@ type TestWindow = Window & typeof globalThis & {
       }
       var item = queue[cursor], state = reader();
       if (playing && item && state) {
-        if (state.mode === "scroll" && state.reveal) state.reveal(item.range);
+        followSentence(state, item.range, epoch);
         highlight(target.doc as NarrationDocument, item.range);
         announce("sentence", target.doc as NarrationDocument, item.range);
       }
@@ -1449,6 +1447,7 @@ type TestWindow = Window & typeof globalThis & {
     a.onended = function () {
       if (!playing || mine !== epoch) return;
       clearStallWatchdog();
+      scrollFollow = null;
       stallRetries = 0;
       var gap = pauseAfter(cursor);
       cursor += 1;
@@ -1549,6 +1548,7 @@ type TestWindow = Window & typeof globalThis & {
 
   function stop() {
     playing = false;
+    scrollFollow = null;
     paused = false;
     playbackError = undefined;
     epoch += 1;

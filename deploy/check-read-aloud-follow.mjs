@@ -49,9 +49,9 @@ t((frameReveal.match(/requestAnimationFrame/g) || []).length >= 2,
 t(frameReveal.indexOf("hostScrolls") < frameReveal.indexOf("!hostScrolls && scroller"),
   "prefers epub.js's visible outer scroll container over its inert iframe scroller");
 
-t(/state\.mode\s*===\s*"scroll"\s*&&\s*state\.reveal/.test(code)
-  && /state\.reveal\(item\.range\)/.test(code),
-  "automatic scroll-mode playback reveals each spoken sentence");
+t(/followSentence\(state, item\.range, mine\)/.test(code)
+  && /else followSpokenText\(elapsed\)/.test(code),
+  "scroll-mode following runs on animation frames during the active clip");
 
 console.log(`\n${fail ? `${fail} FAILED` : "automatic narration following is measured and button-free"}`);
 process.exit(fail ? 1 : 0);

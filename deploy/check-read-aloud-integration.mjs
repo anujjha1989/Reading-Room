@@ -21,7 +21,6 @@ check(!/read-aloud-v|read-aloud\.js/.test(template + deploy), "no separately dep
 check(/registerReadAloudEngine/.test(engine + controller) && /useSyncExternalStore/.test(hook),
   "React and the engine share a typed store");
 check(!/window\.rr/.test(engine + controller + hook), "no narration browser-global API remains");
-check(/0\.88/.test(engine) && !/\* 0\.5\b/.test(engine), "automatic following uses the lower viewport band");
 check(/PAGE_TURN_SETTLE\s*=\s*5\d\d/.test(engine) && /await sleep\(PAGE_TURN_SETTLE\)/.test(engine),
   "paginated turns settle before another turn");
 check(/rr-reading-mode-change/.test(engine) && /rr-reading-mode-change/.test(reader)

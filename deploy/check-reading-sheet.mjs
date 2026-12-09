@@ -234,9 +234,6 @@ t(/data-motion-state=\{open \? "open" : "closed"\}/.test(tsx)
   "React reading drawer remains mounted for its matching spring exit");
 t(!/rr-read-follow|Return to the sentence being read|snapToSpokenSentence/.test(aloud),
   "redundant narration follow button is absent");
-t(/state\.mode === "scroll" && state\.reveal/.test(aloud)
-  && /state\.reveal\(item\.range\)/.test(aloud),
-  "scroll-mode narration continues to follow highlighted sentences automatically");
 
 // 21. First-sentence warming should happen immediately after the reader is
 //     stable, not nearly half a second later.
