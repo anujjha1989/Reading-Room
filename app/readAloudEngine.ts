@@ -668,24 +668,37 @@ type TestWindow = Window & typeof globalThis & {
            right > 0 && left < window.innerWidth - 1;
   }
 
-  let scrollFollow: { frame: HTMLIFrameElement; scroller: Element; range: Range; epoch: number } | null = null;
+  let scrollFollow: {
+    frame: HTMLIFrameElement; scroller: Element; range: Range; next: Range | undefined;
+    epoch: number; speed: number; fraction: number; finished: boolean;
+  } | null = null;
   const reduceFollowMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   function followSentence(state: ReaderState, range: Range, mine: number) {
+    const previous = scrollFollow;
     scrollFollow = null;
     if (state.mode !== "scroll" || !state.frame || detached) return;
     const frame = state.frame;
     const host = state.followScroller?.() ?? scrollableAncestor(frame);
     const inner = state.doc.scrollingElement;
     const scroller = host.scrollHeight > host.clientHeight + 4 ? host : inner;
-    if (scroller) scrollFollow = { frame, scroller, range, epoch: mine };
+    if (!scroller) return;
+    const continuing = previous && previous.frame === frame && previous.scroller === scroller && previous.epoch === mine;
+    scrollFollow = {
+      frame, scroller, range, next: queue[cursor + 1]?.range, epoch: mine,
+      speed: continuing ? previous.speed : 0, fraction: continuing ? previous.fraction : 0, finished: false,
+    };
   }
 
   function followSpokenText(elapsed: number) {
     const follow = scrollFollow;
     const audio = rrTtsAudio;
-    if (!follow || follow.epoch !== epoch || paused || detached || Date.now() < manualScrollUntil ||
-        !follow.frame.isConnected || !audio || audio.paused || audio.ended || audio.readyState < 2) return;
+    if (!follow || follow.epoch !== epoch || detached || !follow.frame.isConnected) return;
+    if (paused || Date.now() < manualScrollUntil) {
+      follow.speed = follow.fraction = 0;
+      return;
+    }
+    if (!audio || audio.paused || audio.ended || audio.readyState < 2) return;
 
     const { frame, scroller, range } = follow;
     const rect = range.getBoundingClientRect();
@@ -701,27 +714,46 @@ type TestWindow = Window & typeof globalThis & {
     const textTop = frameBox.top + rect.top;
     const textBottom = textTop + rect.height;
     const guide = top + height * 0.58;
+    const reduced = reduceFollowMotion.matches;
+    const progress = follow.finished ? 1 : audio.duration > 0 && Number.isFinite(audio.duration)
+      ? Math.min(1, audio.currentTime / audio.duration) : 0;
     let delta: number;
+    let needed = 0;
     if (rect.height <= height) {
-      // Lead the voice toward the middle of the viewport. Keep the whole
-      // highlight readable when it fits, including at large font sizes.
-      delta = textTop < top ? textTop - top : Math.max(0, Math.min(textBottom - guide, textTop - top));
+      // Lead into the next line during the current clip, with a short
+      // lookahead so paragraph breaks cannot drag the highlight off screen.
+      const nextBottom = reduced ? rect.bottom : follow.next?.getBoundingClientRect().bottom ?? rect.bottom;
+      const lead = Math.min(48, Math.max(0, nextBottom - rect.bottom)) * progress;
+      delta = textTop < top ? textTop - top : Math.max(0, Math.min(textBottom + lead - guide, textTop - top));
+      needed = Math.max(0, textBottom - bottom);
     } else {
-      // A single clip can span the viewport at very large text sizes. Use
-      // elapsed clip time to follow it approximately from start to finish.
-      const progress = audio.duration > 0 && Number.isFinite(audio.duration)
-        ? Math.min(1, audio.currentTime / audio.duration) : 0;
+      // Use audio progress to follow a clip that fills more than one viewport.
       const spokenY = textTop + rect.height * progress;
       delta = spokenY < top ? spokenY - top : Math.max(0, spokenY - guide);
+      needed = Math.max(0, spokenY - bottom);
     }
 
-    if (Math.abs(delta) < 1) return;
+    const before = scroller.scrollTop;
     const offscreen = textBottom <= top || textTop >= bottom;
-    // Ease in small frame-by-frame increments. An offscreen anchor, such
-    // as after manual scrolling, can be recovered immediately.
-    const move = offscreen || reduceFollowMotion.matches ? delta
-      : Math.sign(delta) * Math.min(Math.abs(delta), Math.max(1, Math.abs(delta) * elapsed / 120));
-    scroller.scrollTop += move;
+    if (offscreen || reduced || delta < 0) {
+      scroller.scrollTop = before + delta;
+      follow.speed = follow.fraction = 0;
+      return;
+    }
+    if (delta < 1) {
+      follow.speed = follow.fraction = 0;
+      return;
+    }
+
+    // Keep a gentle paced motion across clip boundaries. Use faster motion
+    // only to bring text back within the visible area.
+    const desired = Math.min(90, delta * 2.5);
+    follow.speed += (desired - follow.speed) * Math.min(1, elapsed / 200);
+    const movement = Math.max(needed, Math.min(delta, follow.speed * elapsed / 1000));
+    const target = Math.min(scroller.scrollHeight - scroller.clientHeight, before + movement + follow.fraction);
+    scroller.scrollTop = target;
+    // Some scrollers quantize scrollTop to whole pixels.
+    follow.fraction = target - scroller.scrollTop;
   }
 
   function visibleInDoc(doc: NarrationDocument, range: Range) {
@@ -1447,7 +1479,7 @@ type TestWindow = Window & typeof globalThis & {
     a.onended = function () {
       if (!playing || mine !== epoch) return;
       clearStallWatchdog();
-      scrollFollow = null;
+      if (scrollFollow) scrollFollow.finished = true;
       stallRetries = 0;
       var gap = pauseAfter(cursor);
       cursor += 1;

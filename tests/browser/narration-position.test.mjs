@@ -65,14 +65,23 @@ for (const engine of ['chromium','webkit']) test(`${engine}: pause preserves scr
     const before = y();
     document.querySelector('button[aria-label="Resume read aloud"]').click();
     const offsets = [];
-    for (let n = 0; n < 36; n++) {
+    const initialOffset = el.scrollTop;
+    const start = performance.now();
+    let earlyTravel;
+    while (performance.now() < start + 2200) {
       await new Promise(requestAnimationFrame);
       offsets.push(el.scrollTop);
+      if (earlyTravel === undefined && performance.now() >= start + 330) {
+        earlyTravel = el.scrollTop - initialOffset;
+      }
     }
-    return { before, after: y(), offsets };
+    return { before, after: y(), earlyTravel, offsets };
   });
   assert.ok(samples.before >= 650 && samples.after < 560, JSON.stringify(samples));
-  assert.ok(new Set(samples.offsets).size > 3, 'follow uses several small movements during one clip');
+  assert.ok(samples.earlyTravel >= 8 && samples.earlyTravel <= 40, `steady early scroll travel: ${samples.earlyTravel}px`);
+  assert.ok(new Set(samples.offsets).size > 20, 'follow moves over many frames during one clip');
+  assert.ok(samples.offsets.every((offset, index) => !index || Math.abs(offset - samples.offsets[index - 1]) <= 5),
+    'a visible sentence must follow in small increments');
   assert.equal(await page.locator('#rr-tts-audio').evaluate(a=>a.src),source,'follow does not restart speech');
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -86,5 +95,33 @@ for (const engine of ['chromium','webkit']) test(`${engine}: pause preserves scr
     return y();
   });
   assert.ok(instant < 560, 'reduced motion follows without easing');
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const boundary = await scroller.evaluate(async el => {
+    const audio = document.querySelector('#rr-tts-audio');
+    const range = window.spokenRange;
+    const frame = range.startContainer.ownerDocument.defaultView.frameElement;
+    el.scrollTop -= 680 - (frame.getBoundingClientRect().top + range.getBoundingClientRect().bottom);
+    const sample = async (milliseconds) => {
+      const start = performance.now(), positions = [el.scrollTop];
+      while (performance.now() < start + milliseconds) {
+        await new Promise(requestAnimationFrame);
+        positions.push(el.scrollTop);
+      }
+      return positions;
+    };
+    await sample(320);
+    audio.onended();
+    const gap = await sample(240);
+    const anchorDuringPause = window.spokenRange === range;
+    if (anchorDuringPause) audio.onended();
+    const next = await sample(240);
+    return { gap, next, anchorDuringPause, advanced: window.spokenRange !== range };
+  });
+  assert.ok(boundary.anchorDuringPause && boundary.advanced, 'fixture crosses a real between-clip pause');
+  assert.ok(boundary.gap.at(-1) - boundary.gap[0] >= 6, 'the scroll glides through the narration pause');
+  assert.ok(boundary.next.at(-1) - boundary.next[0] >= 6, 'the scroll continues into the next spoken clip');
+  assert.ok([...boundary.gap, ...boundary.next].every((offset, index, offsets) =>
+    !index || Math.abs(offset - offsets[index - 1]) <= 5), 'no jump at the clip boundary');
   assert.deepEqual(errors,[]);
 });
