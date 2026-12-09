@@ -162,9 +162,27 @@ for (const engine of ['chromium', 'webkit']) {
       localStorage.setItem('reading-room-reader-mode', 'scroll'); localStorage.setItem('reading-room-voice', 'en_US-ryan-high');
       window.heard = [];
       Object.defineProperty(HTMLMediaElement.prototype, 'src', { configurable: true, get() { return this.fixtureSrc || ''; }, set(value) { this.fixtureSrc = value; } });
+      // The audio fixture never enters the native decoder. Mirror the media
+      // state that accompanies the playing and ended callbacks.
+      Object.defineProperties(HTMLMediaElement.prototype, {
+        paused: { configurable: true, get() { return !this.fixturePlaying; } },
+        readyState: { configurable: true, get() { return this.fixtureSrc ? 4 : 0; } },
+      });
       HTMLMediaElement.prototype.load = function () {};
-      HTMLMediaElement.prototype.pause = function () { clearTimeout(this.fixtureTimer); };
-      HTMLMediaElement.prototype.play = function () { clearTimeout(this.fixtureTimer); this.onplaying?.(); this.fixtureTimer = setTimeout(() => this.onended?.(), 110); return Promise.resolve(); };
+      HTMLMediaElement.prototype.pause = function () {
+        this.fixturePlaying = false;
+        clearTimeout(this.fixtureTimer);
+      };
+      HTMLMediaElement.prototype.play = function () {
+        clearTimeout(this.fixtureTimer);
+        this.fixturePlaying = true;
+        this.onplaying?.();
+        this.fixtureTimer = setTimeout(() => {
+          this.fixturePlaying = false;
+          this.onended?.();
+        }, 110);
+        return Promise.resolve();
+      };
       let hidden = false;
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => hidden ? 'hidden' : 'visible' });
@@ -216,9 +234,27 @@ for (const engine of ['chromium', 'webkit']) {
       localStorage.setItem('reading-room-reader-mode', 'scroll');
       window.heard = [];
       Object.defineProperty(HTMLMediaElement.prototype, 'src', { configurable: true, get() { return this.fixtureSrc || ''; }, set(value) { this.fixtureSrc = value; } });
+      // The audio fixture never enters the native decoder. Mirror the media
+      // state that accompanies the playing and ended callbacks.
+      Object.defineProperties(HTMLMediaElement.prototype, {
+        paused: { configurable: true, get() { return !this.fixturePlaying; } },
+        readyState: { configurable: true, get() { return this.fixtureSrc ? 4 : 0; } },
+      });
       HTMLMediaElement.prototype.load = function () {};
-      HTMLMediaElement.prototype.pause = function () { clearTimeout(this.fixtureTimer); };
-      HTMLMediaElement.prototype.play = function () { clearTimeout(this.fixtureTimer); this.onplaying?.(); this.fixtureTimer = setTimeout(() => this.onended?.(), 130); return Promise.resolve(); };
+      HTMLMediaElement.prototype.pause = function () {
+        this.fixturePlaying = false;
+        clearTimeout(this.fixtureTimer);
+      };
+      HTMLMediaElement.prototype.play = function () {
+        clearTimeout(this.fixtureTimer);
+        this.fixturePlaying = true;
+        this.onplaying?.();
+        this.fixtureTimer = setTimeout(() => {
+          this.fixturePlaying = false;
+          this.onended?.();
+        }, 130);
+        return Promise.resolve();
+      };
       window.addEventListener('rr-narration', e => {
         if (e.detail.kind !== 'sentence' || !e.detail.range) return;
         const range = e.detail.range;
