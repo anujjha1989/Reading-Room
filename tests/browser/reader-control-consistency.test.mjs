@@ -83,20 +83,30 @@ for (const engine of ['chromium', 'webkit']) for (const theme of ['light', 'sepi
     const light = (0.2126 * ink[0] + 0.7152 * ink[1] + 0.0722 * ink[2]) / 255;
     assert.ok(theme === 'dark' ? light > 0.8 : light < 0.2, `the close button's ink contrasts with a ${theme} page: ${ink}`);
 
-    const samples = await page.evaluate(async sels => {
+    const { samples, faded } = await page.evaluate(async sels => {
       const read = () => sels.map(sel => Number(getComputedStyle(document.querySelector(sel)).opacity).toFixed(2));
       const taken = [];
+      let faded = false;
+      const title = document.querySelector(sels[0]);
+      const observeFade = event => {
+        if (event.target === title && event.propertyName === "opacity") faded = true;
+      };
+      // A busy browser can paint the first sampled frame after the fade.
+      // Observe the opacity transition itself and keep checking the endpoints
+      // and synchronization across all the sampled controls.
+      title.addEventListener("transitionrun", observeFade);
       document.querySelector('[aria-label="Show or hide reading controls"]').click();
       for (let i = 0; i < 5; i++) { await new Promise(r => setTimeout(r, 60)); taken.push(read()); }
       await new Promise(r => setTimeout(r, 400)); taken.push(read());
       document.querySelector('[aria-label="Show or hide reading controls"]').click();
       for (let i = 0; i < 5; i++) { await new Promise(r => setTimeout(r, 60)); taken.push(read()); }
       await new Promise(r => setTimeout(r, 400)); taken.push(read());
-      return taken;
+      title.removeEventListener("transitionrun", observeFade);
+      return { samples: taken, faded };
     }, MOVING);
     // Read one after another, so allow the sliver a frame boundary can put between two readings.
     for (const sample of samples) assert.ok(Math.max(...sample.map(Number)) - Math.min(...sample.map(Number)) <= 0.06, `controls fade in step: ${JSON.stringify(samples)}`);
-    assert.ok(samples.slice(0, 5).some(sample => Number(sample[0]) > 0 && Number(sample[0]) < 1), 'the fade is a transition, not a jump');
+    assert.ok(faded, 'the title opacity starts a transition');
     assert.equal(samples[5][0], '0.00'); assert.equal(samples.at(-1)[0], '1.00');
 
     const close = page.locator('.rr-close-btn'), spot = await close.boundingBox();
