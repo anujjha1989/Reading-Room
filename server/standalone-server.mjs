@@ -39,6 +39,7 @@ const coverCachePath = join(dataDir, "cover-cache.json");
 const downloadedCoverDir = join(dataDir, "downloaded-covers");
 const downloadedCovers = new Map();
 const coverDownloads = new Set();
+const coverChoices = new Map();
 const titleFixPath = join(dataDir, "title-fixes.json");
 const authorFixPath = join(dataDir, "author-fixes.json");
 // Books whose Drive file is gone. catalog.json is rebuilt from static snapshots
@@ -647,7 +648,7 @@ function rebuildCatalog() {
     return { ...b, ...(t ? { title: t, titleCorrected: true } : {}), ...(a ? { author: a, authorCorrected: true } : {}) };
   });
   const merged = tidyCatalog(corrected).rows.map(book => {
-    const revision = downloadedCovers.get(book.id);
+    const revision = downloadedCovers.get(book.id)?.revision;
     return revision ? { ...book, downloadedCover: revision } : book;
   });
   catalogBuffer = Buffer.from(JSON.stringify(merged));
@@ -856,7 +857,8 @@ async function sendLocalCover(response, file) {
   } catch { return false; }
   if (await isPlaceholderCover(file, info)) return false;
   response.writeHead(200, {
-    "content-type": "image/jpeg",
+    "content-type": file.endsWith(".svg") ? "image/svg+xml" : "image/jpeg",
+    "x-content-type-options": "nosniff",
     "content-length": info.size,
     // Was immutable for a year, on the reasoning that a Drive id addressed
     // fixed art. Ids are path-derived now and the art behind one can be
@@ -875,7 +877,8 @@ async function cover(response, url) {
   const format = (url.searchParams.get("format") || "").toUpperCase();
   if (!title) { response.writeHead(400).end("Missing title"); return; }
 
-  if (downloadedCovers.has(id) && await sendLocalCover(response, downloadedCoverPath(id))) return;
+  const downloaded = downloadedCovers.get(id);
+  if (downloaded && await sendLocalCover(response, downloaded.path)) return;
   if (await sendLocalCover(response, localCoverPath(id))) return;
 
   const key = `${normalized(title)}|${normalized(author)}`;
@@ -913,7 +916,7 @@ async function cover(response, url) {
   response.writeHead(404, { "cache-control": "public, max-age=300" }).end("Cover unavailable");
 }
 
-const downloadedCoverPath = id => join(downloadedCoverDir, `${id}.jpg`);
+const downloadedCoverPath = (id, extension = "jpg") => join(downloadedCoverDir, `${id}.${extension}`);
 const coverRevision = info => String(info.mtimeMs);
 
 async function loadDownloadedCovers() {
@@ -921,33 +924,169 @@ async function loadDownloadedCovers() {
   try { entries = await readdir(downloadedCoverDir, { withFileTypes: true }); }
   catch (error) { if (error.code === "ENOENT") return; throw error; }
   for (const entry of entries) {
-    const id = basename(entry.name, ".jpg");
-    if (!entry.isFile() || !entry.name.endsWith(".jpg") || !driveIdPattern.test(id)) continue;
-    downloadedCovers.set(id, coverRevision(await stat(downloadedCoverPath(id))));
+    const extension = extname(entry.name);
+    const id = basename(entry.name, extension);
+    if (!entry.isFile() || ![".jpg", ".svg"].includes(extension) || !driveIdPattern.test(id)) continue;
+    const path = join(downloadedCoverDir, entry.name);
+    const revision = coverRevision(await stat(path));
+    if (Number(downloadedCovers.get(id)?.revision || 0) <= Number(revision)) downloadedCovers.set(id, { revision, path });
   }
 }
 
-async function findAppleBooksCover(title, author) {
+async function appleBooksCoverResults(title, author) {
   const term = `${title.replace(/[^\p{L}\p{N}]+/gu, " ")} ${author}`.trim();
   const query = new URLSearchParams({ term, entity: "ebook", country: "ca", limit: "24" });
   try {
-    const response = await fetch(`https://itunes.apple.com/search?${query}`, { signal: AbortSignal.timeout(10000) });
+    const response = await fetch(`https://itunes.apple.com/search?${query}`, { signal: AbortSignal.timeout(8500) });
     if (!response.ok) return undefined;
     const { results } = await response.json();
     if (!Array.isArray(results)) return undefined;
-    for (const book of results) {
-      if (normalized(book.trackName) !== normalized(title)) continue;
-      if (author && normalized(book.artistName) !== normalized(author) &&
-          !String(book.artistName || "").split(/\s+&\s+/).some(name => normalized(name) === normalized(author))) continue;
-      if (!book.artworkUrl100) continue;
-      const image = new URL(book.artworkUrl100);
-      if (image.protocol !== "https:" || !/^is\d+-ssl\.mzstatic\.com$/.test(image.hostname) ||
-          !image.pathname.endsWith("/100x100bb.jpg")) continue;
+    return results.flatMap(book => {
+      if (!book.trackName || !book.artworkUrl100) return [];
+      let image;
+      try { image = new URL(book.artworkUrl100); } catch { return []; }
+      if (!image || image.protocol !== "https:" || !/^is\d+-ssl\.mzstatic\.com$/.test(image.hostname) ||
+          !image.pathname.endsWith("/100x100bb.jpg")) return [];
+      const preview = image.href;
       image.pathname = image.pathname.replace(/100x100bb\.jpg$/, "500x500bb.jpg");
-      return image.href;
-    }
-    return null;
+      return [{ title: book.trackName, author: book.artistName || "", source: "Apple Books", preview, url: image.href }];
+    });
   } catch { return undefined; }
+}
+
+async function findAppleBooksCover(title, author) {
+  const results = await appleBooksCoverResults(title, author);
+  if (!results) return undefined;
+  const match = results.find(book => normalized(book.title) === normalized(title) &&
+    (!author || normalized(book.author) === normalized(author) ||
+     book.author.split(/\s+&\s+/).some(name => normalized(name) === normalized(author))));
+  return match?.url ?? null;
+}
+
+async function openLibraryCoverResults(title, author) {
+  const titleTerms = coverWords(title).slice(0, 10);
+  const authorTerms = coverWords(author).slice(0, 5);
+  const any = words => words.join(" OR ");
+  const query = new URLSearchParams({ fields: "title,author_name,cover_i", limit: "22", lang: "en" });
+  if (titleTerms.length) {
+    const byAuthor = authorTerms.length ? ` AND author:(${any(authorTerms.map(word => word.length >= 4 ? `${word.slice(0, -1)}*` : word))})` : "";
+    query.set("q", `title:(${any(titleTerms)})${byAuthor}`);
+  } else {
+    query.set("title", title);
+    if (author) query.set("author", author);
+  }
+  try {
+    const response = await fetch(`https://openlibrary.org/search.json?${query}`, {
+      headers: { Accept: "application/json", "User-Agent": "TheReadingRoom/1.1 (personal library)" },
+      signal: AbortSignal.timeout(8500),
+    });
+    if (!response.ok) return undefined;
+    const { docs } = await response.json();
+    return docs.map(doc => ({
+      title: doc.title, author: doc.author_name?.join(" & ") || "", source: "Open Library",
+      preview: `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg?default=false`,
+      url: `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg?default=false`,
+    })).filter((_, index) => typeof docs[index].title === "string" && Number.isSafeInteger(docs[index].cover_i) && docs[index].cover_i > 0);
+  } catch { return undefined; }
+}
+
+function coverWords(value) {
+  return normalized(value).split(" ").filter(word => word.length > 1 && !["the", "of", "and", "an", "by"].includes(word));
+}
+
+function similarCoverWord(left, right) {
+  if (left === right) return true;
+  if (Math.min(left.length, right.length) < 4 || Math.abs(left.length - right.length) > 1) return false;
+  let index = 0;
+  while (left[index] === right[index]) index++;
+  if (left.length === right.length) {
+    return left.slice(index + 1) === right.slice(index + 1) ||
+      (left[index] === right[index + 1] && left[index + 1] === right[index] && left.slice(index + 2) === right.slice(index + 2));
+  }
+  const [longer, shorter] = left.length > right.length ? [left, right] : [right, left];
+  return longer.slice(index + 1) === shorter.slice(index);
+}
+
+function rankCoverResults(results, title, author) {
+  const titleWords = coverWords(title);
+  const authorWords = coverWords(author);
+  const seen = new Set();
+  return results.map(cover => {
+    const words = coverWords(cover.title);
+    const names = coverWords(cover.author);
+    const titleHits = titleWords.filter(word => words.some(other => similarCoverWord(word, other))).length;
+    const authorHits = authorWords.filter(word => names.some(other => similarCoverWord(word, other))).length;
+    if (!titleHits || titleHits / titleWords.length < 0.5 || authorHits < Math.min(authorWords.length, 2)) return null;
+    const score = 4 * titleHits / titleWords.length + 2 * titleHits / words.length +
+      (authorWords.length ? 3 * authorHits / authorWords.length : 0);
+    return { cover, score };
+  }).filter(Boolean).sort((left, right) => right.score - left.score)
+    .map(({ cover }) => cover).filter(cover => {
+      if (seen.has(cover.url)) return false;
+      seen.add(cover.url);
+      return true;
+    }).slice(0, 8);
+}
+
+const generatedStyles = [
+  { label: "Library cloth", background: "#253c39", ink: "#f6e8c8", accent: "#bc9862" },
+  { label: "Ink and paper", background: "#ece0c5", ink: "#242a38", accent: "#876335" },
+  { label: "Midnight", background: "#282238", ink: "#fff2dd", accent: "#b592c1" },
+];
+
+function generatedCover(title, author, { background, ink, accent }) {
+  const wrap = (text, width, limit) => {
+    const lines = [];
+    let line = "";
+    for (const word of Array.from(text).slice(0, 200).join("").trim().split(/\s+/)) {
+      if (line && Array.from(line + " " + word).length > width) { lines.push(line); line = ""; }
+      line = line ? line + " " + word : word;
+    }
+    if (line) lines.push(line);
+    if (lines.length > limit) lines[limit - 1] += "…";
+    return lines.slice(0, limit);
+  };
+  const lines = wrap(title, 21, 7);
+  const titleSize = lines.length > 4 ? 23 : 29;
+  const text = (value, y, size, color) => {
+    const measure = Array.from(value).length * size * 0.55;
+    const fit = measure > 240 ? ' textLength="240" lengthAdjust="spacingAndGlyphs"' : "";
+    return `<text x="150" y="${y}" font-size="${size}" fill="${color}"${fit}>${escapeHtml(value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ""))}</text>`;
+  };
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450" viewBox="0 0 300 450">
+    <path fill="${background}" d="M0 0h300v450H0z"/><rect x="15" y="15" width="270" height="420" fill="none" stroke="${accent}"/>
+    <path d="M96 94h108M104 353h92" fill="none" stroke="${accent}"/>
+    <g font-family="Georgia, serif" text-anchor="middle">
+    ${lines.map((line, index) => text(line, 220 + (index - (lines.length - 1) / 2) * (titleSize + 6), titleSize, ink)).join("")}
+    ${wrap(author, 30, 2).map((line, index) => text(line, 385 + index * 19, 17, ink)).join("")}
+    </g></svg>`;
+}
+
+async function suggestBookCovers(id, title, author, book, response) {
+  const [openLibrary, apple] = await Promise.all([openLibraryCoverResults(title, author), appleBooksCoverResults(title, author)]);
+  let online = rankCoverResults([...(openLibrary || []), ...(apple || [])], title, author);
+  if (!online.length) {
+    const words = coverWords(title).sort((left, right) => right.length - left.length);
+    if (words.length > 2) {
+      const shorter = words.slice(0, Math.max(2, Math.floor(words.length * 0.7))).join(" ");
+      const relaxed = await appleBooksCoverResults(shorter, "");
+      online = rankCoverResults(relaxed || [], title, author);
+    }
+  }
+  const options = [
+    ...online,
+    ...generatedStyles.map(style => {
+      const svg = generatedCover(titleFixes[id] || book.title, authorFixes[id] || book.author || "", style);
+      return { title: style.label, author: "", source: "Generated", svg, preview: `data:image/svg+xml,${encodeURIComponent(svg)}` };
+    }),
+  ];
+  const expires = Date.now() + 20 * 60_000;
+  for (const [key, value] of coverChoices) if (value.expires < Date.now() || coverChoices.size > 512) coverChoices.delete(key);
+  sendJson(response, 200, { unavailable: !openLibrary && !apple, choices: options.map(option => {
+    const key = randomBytes(16).toString("hex");
+    coverChoices.set(key, { id, expires, url: option.url, svg: option.svg });
+    return { key, title: option.title, author: option.author, source: option.source, preview: option.preview };
+  }) });
 }
 
 function jpegHasCoverDimensions(bytes) {
@@ -989,8 +1128,9 @@ async function downloadCover(request, response) {
   let payload;
   try { payload = JSON.parse(await readSmallBody(request)); }
   catch { sendJson(response, 400, { error: "Could not read the book details." }); return; }
-  const { id, title, author } = payload || {};
-  if (typeof id !== "string" || !driveIdPattern.test(id) || !catalog.some(book => book.id === id)) {
+  const { id, title, author, action, choice } = payload || {};
+  const book = typeof id === "string" && driveIdPattern.test(id) && !hiddenIds[id] && catalog.find(book => book.id === id);
+  if (!book) {
     sendJson(response, 404, { error: "This book is no longer in the library." });
     return;
   }
@@ -999,33 +1139,51 @@ async function downloadCover(request, response) {
     sendJson(response, 400, { error: "Check the book’s title and author in Update Metadata." });
     return;
   }
+  if (action === "suggest") {
+    await suggestBookCovers(id, title.trim(), (author || "").trim(), book, response);
+    return;
+  }
+  const selected = choice && coverChoices.get(choice);
+  if (choice && (!selected || selected.id !== id || selected.expires < Date.now())) {
+    sendJson(response, 409, { error: "This cover choice expired. Search again." });
+    return;
+  }
   if (coverDownloads.has(id)) { sendJson(response, 409, { error: "A cover search is already running for this book." }); return; }
   coverDownloads.add(id);
   try {
-    const found = await resolveFromOpenLibrary(title.trim(), (author || "").trim());
-    const primary = found?.coverId
-      ? await fetchCoverBytes(`https://covers.openlibrary.org/b/id/${found.coverId}-L.jpg?default=false`)
-      : found === undefined ? undefined : null;
-    let image = primary;
-    if (!image) {
-      const alternate = await findAppleBooksCover(title.trim(), (author || "").trim());
-      image = alternate ? await fetchCoverBytes(alternate) : alternate;
+    let image;
+    if (selected) {
+      image = selected.svg || await fetchCoverBytes(selected.url);
       if (!image) {
-        const unavailable = image === undefined || primary === undefined;
-        sendJson(response, unavailable ? 503 : 404, { error: unavailable
-          ? "A cover source is temporarily unavailable. Try again."
-          : "No matching cover found. Check the title and author in Update Metadata." });
+        sendJson(response, 502, { error: "Could not download this cover. Try another option." });
         return;
+      }
+    } else {
+      const found = await resolveFromOpenLibrary(title.trim(), (author || "").trim());
+      const primary = found?.coverId
+        ? await fetchCoverBytes(`https://covers.openlibrary.org/b/id/${found.coverId}-L.jpg?default=false`)
+        : found === undefined ? undefined : null;
+      image = primary;
+      if (!image) {
+        const alternate = await findAppleBooksCover(title.trim(), (author || "").trim());
+        image = alternate ? await fetchCoverBytes(alternate) : alternate;
+        if (!image) {
+          const unavailable = image === undefined || primary === undefined;
+          sendJson(response, unavailable ? 503 : 404, { error: unavailable
+            ? "A cover source is temporarily unavailable. Try again."
+            : "No matching cover found. Check the title and author in Update Metadata." });
+          return;
+        }
       }
     }
     await mkdir(downloadedCoverDir, { recursive: true });
-    const path = downloadedCoverPath(id);
+    const path = downloadedCoverPath(id, selected?.svg ? "svg" : "jpg");
     const temp = `${path}.${process.pid}.tmp`;
     try {
       await writeFile(temp, image);
       const revision = coverRevision(await stat(temp));
       await rename(temp, path);
-      downloadedCovers.set(id, revision);
+      downloadedCovers.set(id, { revision, path });
       rebuildCatalog();
       sendJson(response, 200, { revision });
     } finally {

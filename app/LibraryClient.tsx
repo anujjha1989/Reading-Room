@@ -1,10 +1,11 @@
 "use client";
 
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type FocusEvent } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type FocusEvent } from "react";
 import { createPortal } from "react-dom";
 import BookReader, { type ReaderBookmark, type ReaderFile, type ReaderLocation } from "./BookReader";
 import LibraryChrome, { type LibraryChromeView } from "./LibraryChrome";
 import BookDetailsEditor from "./BookDetailsEditor";
+import BookCoverChooser from "./BookCoverChooser";
 import BookSummaryAction from "./BookSummaryAction";
 import ModalDialog from "./ModalDialog";
 import ShelfRail from "./ShelfRail";
@@ -209,7 +210,7 @@ export default function LibraryClient() {
   // absolutely-positioned menu was clipped by its own card.
   const [menuFor, setMenuFor] = useState<{ id: string; x: number; y: number; where?: string } | null>(null);
   const [detailsFor, setDetailsFor] = useState<{ book: Book; focusDelete: boolean } | null>(null);
-  const [coverLookup, setCoverLookup] = useState<{ book: Book; status: string; busy: boolean } | null>(null);
+  const [coverLookup, setCoverLookup] = useState<Book | null>(null);
   const [myShelf, setMyShelf] = useState<MyShelf>("favorites");
   // The "Add to Collection" sheet: which book, and the name being typed.
   const [listsFor, setListsFor] = useState<Book | null>(null);
@@ -464,24 +465,9 @@ export default function LibraryClient() {
     setReader({ title: book.title, file: copy, bookId: book.id, initialPosition: savedStatesRef.current[book.id]?.position || undefined });
   }
 
-  async function downloadCover(book: Book) {
-    setCoverLookup({ book, status: "Searching for a cover…", busy: true });
-    try {
-      const response = await fetch("/api/cover/download", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ id: book.id, title: book.title, author: book.author }),
-      });
-      const result = await response.json();
-      if (!response.ok || typeof result.revision !== "string") {
-        throw new Error(result.error || "Could not download a cover. Try again.");
-      }
-      setCatalogRows(rows => rows.map(row => row.id === book.id ? { ...row, downloadedCover: result.revision } : row));
-      setCoverLookup({ book, status: "Cover downloaded.", busy: false });
-    } catch (error) {
-      setCoverLookup({ book, status: error instanceof Error && error.name === "Error" ? error.message : "Could not download a cover. Try again.", busy: false });
-    }
-  }
+  const saveCover = useCallback((revision: string) => {
+    setCatalogRows(rows => rows.map(row => row.id === coverLookup?.id ? { ...row, downloadedCover: revision } : row));
+  }, [coverLookup]);
 
   // Every per-book action lives here, behind the ⋯ on the card, so the card
   // itself carries nothing but title, author and progress. Previously these
@@ -538,7 +524,7 @@ export default function LibraryClient() {
       {/* Metadata fixes and deletion edit the Reading Room catalogue only. */}
       {!isReference(book.id) && <>
         <hr />
-        <button role="menuitem" onClick={act(() => { void downloadCover(book); })}>Download Cover</button>
+        <button role="menuitem" onClick={act(() => setCoverLookup(book))}>Download Cover</button>
         <button role="menuitem" onClick={act(() => setDetailsFor({ book, focusDelete: false }))}>
           Update Metadata…
         </button>
@@ -730,13 +716,7 @@ export default function LibraryClient() {
       </div>
     </ModalDialog></div>}
 
-    {coverLookup && <div className="modal-backdrop"><ModalDialog className="modal rr-editions" aria-label="Download cover"
-      onKeyDown={(event) => { if (event.key === "Escape" && !coverLookup.busy) setCoverLookup(null); }}>
-      <button className="rr-editions-close" type="button" aria-label="Close cover lookup" disabled={coverLookup.busy} onClick={() => setCoverLookup(null)}>×</button>
-      <h2>Download cover</h2>
-      <p>{coverLookup.book.title}{coverLookup.book.author ? ` · ${coverLookup.book.author}` : ""}</p>
-      <p role="status">{coverLookup.status}</p>
-    </ModalDialog></div>}
+    {coverLookup && <BookCoverChooser book={coverLookup} onClose={() => setCoverLookup(null)} onSaved={saveCover} />}
 
     {listsFor && <div className="modal-backdrop" onClick={() => setListsFor(null)}><ModalDialog className="modal rr-editions rr-lists" role="dialog" aria-modal="true" aria-label="Add to Collection" onClick={(event) => event.stopPropagation()}>
       <button className="rr-editions-close" aria-label="Close collections" onClick={() => setListsFor(null)}>×</button>

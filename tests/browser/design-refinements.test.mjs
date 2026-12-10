@@ -48,9 +48,13 @@ for(const engine of ['chromium','webkit']) test(`${engine}: comfortable/compact 
    await r.fulfill({json:{revision:'12345'}});
  });
  const more = firstBook.locator('.rr-card-more');
- await more.scrollIntoViewIfNeeded();
- await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
- await more.click();
+ async function openCardMenu() {
+   await more.evaluate(el => el.scrollIntoView({block:'center',behavior:'instant'}));
+   await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+   await more.click();
+ }
+ await p.emulateMedia({reducedMotion:'reduce'});
+ await openCardMenu();
  assert.equal(await p.getByRole('menuitem',{name:/Want to Read/}).count(),0);
  await p.getByRole('menuitem',{name:'Add to Favorites',exact:true}).waitFor();
  await p.getByRole('menuitem',{name:'Download Cover',exact:true}).click();
@@ -63,6 +67,37 @@ for(const engine of ['chromium','webkit']) test(`${engine}: comfortable/compact 
    return img?.naturalWidth === 120 && !img.hidden;
  });
  assert.ok((await firstCover.getAttribute('src')).includes('revision=12345'));
+ const searches = [];
+ const coverPreview = `data:image/svg+xml;base64,${coverFixture.toString('base64')}`;
+ await p.unroute('**/api/cover/download');
+ await p.route('**/api/cover/download', async r => {
+   const body = r.request().postDataJSON();
+   if (body.choice) {
+     assert.equal(body.choice,'ink');
+     await r.fulfill({json:{revision:'67890'}});
+   } else if (body.action === 'suggest') {
+     searches.push(body);
+     await r.fulfill({json:{choices:[
+       {key:'online',title:'A Very Long Book Title',author:'William Trevor',source:'Open Library',preview:coverPreview},
+       {key:'ink',title:'Ink and paper',author:'',source:'Generated',preview:coverPreview},
+     ]}});
+   } else await r.fulfill({status:404,json:{error:'No matching cover found.'}});
+ });
+ await openCardMenu();
+ await p.getByRole('menuitem',{name:'Download Cover',exact:true}).click();
+ await lookup.getByRole('heading',{name:'Choose a cover',exact:true}).waitFor();
+ await lookup.getByRole('button',{name:'Use A Very Long Book Title cover by William Trevor',exact:true}).waitFor();
+ await lookup.getByRole('textbox',{name:'Author',exact:true}).fill('Wiliam Trevor');
+ await lookup.getByRole('button',{name:'Search covers',exact:true}).click();
+ await lookup.getByRole('button',{name:'Use Ink and paper cover',exact:true}).click();
+ await lookup.getByText('Generated cover saved.',{exact:true}).waitFor();
+ assert.equal(searches.length,2);
+ assert.equal(searches[1].author,'Wiliam Trevor');
+ await lookup.getByRole('button',{name:'Close cover lookup'}).click();
+ await p.waitForFunction(() => {
+   const img = document.querySelector('.book .cover img[src*="revision=67890"]');
+   return img?.naturalWidth === 120 && !img.hidden;
+ });
  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  assert.deepEqual(errors,[]);
 });
