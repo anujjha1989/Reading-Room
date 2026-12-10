@@ -75,3 +75,86 @@ for (const engine of ["chromium", "webkit"]) test(`${engine}: download a selecte
   assert.equal(posts, 1);
   assert.deepEqual(errors, []);
 });
+
+for (const engine of ["chromium", "webkit"]) test(`${engine}: Add Books uploads from the file picker and shows the indexed book`, { timeout: 35_000 }, async t => {
+  const fixture = Buffer.alloc(5 * 1024 * 1024, 42);
+  const libraryID = "L" + "b".repeat(40);
+  const uploadId = "fake-upload-ID";
+  let indexed = false;
+  let uploads = 0;
+  let offset = 0;
+  const preview = await reliabilityPreview({ async handleRequest(request, response) {
+    const url = new URL(request.url, "http://localhost");
+    if (url.pathname !== "/api/settings/ebook-upload") return false;
+    const parts = [];
+    for await (const chunk of request) parts.push(chunk);
+    const body = Buffer.concat(parts);
+    const send = (status, payload) => {
+      response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(payload));
+      return true;
+    };
+    if (request.method === "POST") {
+      assert.deepEqual(JSON.parse(body), { name: "Direct import.epub", size: fixture.length });
+      return send(201, { uploadId, chunkBytes: 2 * 1024 * 1024 });
+    }
+    uploads++;
+    assert.equal(url.searchParams.get("id"), uploadId);
+    assert.equal(Number(url.searchParams.get("offset")), offset);
+    assert.equal(request.headers["content-type"], "application/octet-stream");
+    const length = Math.min(2 * 1024 * 1024, fixture.length - offset);
+    assert.ok(body.equals(fixture.subarray(offset, offset + length)), "server received the selected file bytes");
+    offset += length;
+    return send(202, offset < fixture.length ? { received: offset }
+      : { id: libraryID, title: "Fixture for direct import", indexed: false, queued: true });
+  } });
+  t.after(() => preview.close());
+  const browser = await browsers[engine].launch(engine === "chromium" && process.env.READING_ROOM_CHROME ? { executablePath: process.env.READING_ROOM_CHROME } : {});
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 393, height: 740 }, isMobile: true, hasTouch: true, serviceWorkers: "block", colorScheme: "dark" });
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.route("**/catalog.json", route => route.fulfill({ json: indexed ? [{
+    id: libraryID, title: "Fixture for direct import", author: "Fixture Author", format: "EPUB", source: "Local", modified: "2026-12-10",
+  }] : [] }));
+  await page.route("**/api/settings/state", route => route.fulfill({
+    json: { libgen: true, sources: [], dropFolder: "Books/Archive/New Imports", status: { state: "idle" },
+      gaps: { total: 0, withCover: 0, noCover: 0, noAuthor: 0, poorTitle: 0 } },
+  }));
+  await page.route("**/api/settings/ebook-import?**", route => {
+    indexed = true;
+    return route.fulfill({ json: { indexed: true } });
+  });
+
+  await page.goto(preview.url);
+  await page.getByRole("button", { name: "Browse full library" }).click();
+  const add = page.getByRole("button", { name: "Add Books", exact: true });
+  const geometry = await add.evaluate(button => {
+    const bounds = button.getBoundingClientRect();
+    const glyph = button.querySelector("svg").getBoundingClientRect();
+    const title = document.querySelector(".hero h1").getBoundingClientRect();
+    const filter = document.querySelector("#rr-filter-btn").getBoundingClientRect();
+    return { x: glyph.x + glyph.width / 2 - bounds.x - bounds.width / 2, y: glyph.y + glyph.height / 2 - bounds.y - bounds.height / 2,
+      width: bounds.width, titleOverlaps: title.x + 100 > bounds.x, filterOverlaps: bounds.right > filter.left };
+  });
+  assert.ok(Math.abs(geometry.x) < 1 && Math.abs(geometry.y) < 1, JSON.stringify(geometry));
+  assert.equal(geometry.width, 44);
+  assert.equal(geometry.titleOverlaps, false);
+  assert.equal(geometry.filterOverlaps, false);
+  await add.click();
+  const dialog = page.getByRole("dialog", { name: "Add Books" });
+  const picker = page.waitForEvent("filechooser");
+  await dialog.getByRole("button", { name: /Choose files/ }).click();
+  await (await picker).setFiles({ name: "Direct import.epub", mimeType: "application/epub+zip", buffer: fixture });
+  await dialog.getByText("Book added to Recently added.", { exact: true }).waitFor();
+  const open = dialog.getByRole("button", { name: "Open book", exact: true });
+  await page.waitForFunction(() => [...document.querySelectorAll("#rr-settings-overlay button")].some(button =>
+    button.textContent === "Open book" && !button.disabled));
+  await open.waitFor();
+  await dialog.getByRole("button", { name: "Close Add Books" }).click();
+  await dialog.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  const shelf = page.locator(".smart-shelf").filter({ has: page.getByRole("heading", { name: "Recently added", exact: true }) });
+  await shelf.locator(".shelf-book > strong").getByText("Fixture for direct import", { exact: true }).waitFor();
+  assert.equal(uploads, 3);
+  assert.deepEqual(errors, []);
+});

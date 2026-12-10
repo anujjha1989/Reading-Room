@@ -3,8 +3,10 @@
 export function mutationProblem(request) {
   if (!["POST", "PUT", "PATCH", "DELETE"].includes(request.method)) return null;
   const headers = request.headers;
-  if (String(headers["content-type"] || "").split(";")[0].trim().toLowerCase() !== "application/json")
-    return { status: 415, error: "Send application/json." };
+  const supplied = String(headers["content-type"] || "").split(";")[0].trim().toLowerCase();
+  const uploadChunk = request.method === "PUT" && request.url?.split("?")[0] === "/api/settings/ebook-upload";
+  const expected = uploadChunk ? "application/octet-stream" : "application/json";
+  if (supplied !== expected) return { status: 415, error: `Send ${expected}.` };
   if (headers["sec-fetch-site"] === "cross-site") return { status: 403, error: "Cross-site changes are not allowed." };
   if (!headers.origin) return null;
   try {

@@ -6,12 +6,13 @@ import { pipeline } from "node:stream/promises";
 import { readerDownloadTimeout } from "../../app/readerDeadline.ts";
 /** A candidate preview cannot mutate the user's library. Only book/cover GETs
  * reach the Pi; catalogue, settings and saves are intercepted by each test. */
-export async function reliabilityPreview() {
+export async function reliabilityPreview({ handleRequest } = {}) {
   const root = resolve(new URL("../..", import.meta.url).pathname);
   const mime = { ".js": "application/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json", ".html": "text/html" };
   const server = http.createServer(async (req, res) => {
     try {
       const path = new URL(req.url, "http://localhost").pathname;
+      if (handleRequest && await handleRequest(req, res)) return;
       if (!["GET", "HEAD"].includes(req.method)) { res.writeHead(405).end(); return; }
       if (path === "/api/library-state") { res.writeHead(200, { "content-type": "application/json" }).end('{"states":[]}'); return; }
       if (path === "/reference-catalog.json") { res.writeHead(200, { "content-type": "application/json" }).end("[]"); return; }

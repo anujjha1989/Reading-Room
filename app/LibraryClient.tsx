@@ -460,6 +460,8 @@ export default function LibraryClient() {
     else setSelected(book);
   }
 
+  const findImportedBook = (id: string) => books.find(book => book.id === id || book.copies.some(copy => copy.id === id));
+
   function openCopy(book: Book, copy: Copy) {
     saveState(book.id, { lastOpened: Date.now(), status: savedStatesRef.current[book.id]?.status === "finished" ? "finished" : "reading", fileId: copy.id });
     setSelected(null);
@@ -843,7 +845,9 @@ export default function LibraryClient() {
             : <a href={`/api/book/${encodeURIComponent(copy.id)}?format=${encodeURIComponent(copy.format)}&download=1`} download>Download ↓</a>}</div></div>)}</div><p className="note">This title combines {selected.copies.length} file{selected.copies.length === 1 ? "" : "s"} into one catalogue entry.</p></ModalDialog></div>}
 
     {reader && <BookReader title={reader.title} file={reader.file} author={currentReaderBook?.author || undefined} coverUrl={currentReaderBook ? coverUrl(currentReaderBook) : undefined} highlights={savedStates[reader.bookId]?.highlights || []} onHighlightsChange={handleHighlightsChange} initialPosition={reader.initialPosition} bookmarks={savedStates[reader.bookId]?.bookmarks || []} onBookmarksChange={handleBookmarksChange} onLocationChange={handleReaderLocation} seriesNavigation={{ previous: readerSeriesIndex > 0 ? readerSeries[readerSeriesIndex - 1]?.title : undefined, next: readerSeriesIndex >= 0 && readerSeriesIndex < readerSeries.length - 1 ? readerSeries[readerSeriesIndex + 1]?.title : undefined, onPrevious: readerSeriesIndex > 0 ? () => openBook(readerSeries[readerSeriesIndex - 1]) : undefined, onNext: readerSeriesIndex >= 0 && readerSeriesIndex < readerSeries.length - 1 ? () => openBook(readerSeries[readerSeriesIndex + 1]) : undefined }} onClose={() => setReader(null)} />}
-    <LibraryChrome view={chromeView} displayMode={displayMode} density={density} sort={sort} filtersOpen={filtersOpen} hidden={Boolean(reader || selected || seriesFocus || editionsFor || coverLookup)} onViewChange={chooseChromeView} onDisplayModeChange={chooseDisplayMode} onDensityChange={chooseDensity} onSortChange={chooseSort} onFiltersOpenChange={setFiltersOpen} onCatalogueChanged={() => setCatalogRevision(value => value + 1)} />
+    <LibraryChrome view={chromeView} displayMode={displayMode} density={density} sort={sort} filtersOpen={filtersOpen} hidden={Boolean(reader || selected || seriesFocus || editionsFor || coverLookup)} onViewChange={chooseChromeView} onDisplayModeChange={chooseDisplayMode} onDensityChange={chooseDensity} onSortChange={chooseSort} onFiltersOpenChange={setFiltersOpen} onCatalogueChanged={() => setCatalogRevision(value => value + 1)}
+      importedBookReady={id => Boolean(findImportedBook(id))}
+      onOpenImportedBook={id => { const book = findImportedBook(id); if (book) openBook(book); }} />
     <footer><span>Home Books</span><p>One calm home for your digital shelves. Covers enriched by <a href="https://openlibrary.org" target="_blank" rel="noreferrer">Open Library</a>.</p></footer>
   </main>;
 }

@@ -175,13 +175,7 @@ def read_metadata(archive, name, limit):
     return archive.read(name)
 
 
-def ebook_name(path, expected_digest):
-    checksum = hashlib.md5()
-    with path.open("rb") as file:
-        for piece in iter(lambda: file.read(65536), b""):
-            checksum.update(piece)
-    if checksum.hexdigest() != expected_digest:
-        raise ValueError("The file did not match the selected LibGen EPUB.")
+def validate_epub(path):
     with ZipFile(path) as archive:
         entries = archive.infolist()
         if len(entries) > 12000 or sum(e.file_size for e in entries) > MAX_UNPACKED:
@@ -203,6 +197,17 @@ def ebook_name(path, expected_digest):
             raise ValueError("The EPUB does not contain a book title.")
         if archive.testzip() is not None:
             raise ValueError("The EPUB is corrupt.")
+    return title, author
+
+
+def ebook_name(path, expected_digest):
+    checksum = hashlib.md5()
+    with path.open("rb") as file:
+        for piece in iter(lambda: file.read(65536), b""):
+            checksum.update(piece)
+    if checksum.hexdigest() != expected_digest:
+        raise ValueError("The file did not match the selected LibGen EPUB.")
+    title, author = validate_epub(path)
     name = re.sub(r'[^\w .()\-]+', " ", " - ".join(filter(None, [title, author])))
     name = re.sub(r"\s+", " ", name).strip(" .")[:100].rstrip(" .")
     return f"{name or 'Book'} [libgen-{expected_digest}].epub"
@@ -232,9 +237,13 @@ def download(digest, folder):
 if __name__ == "__main__":
     try:
         operation = sys.argv[1]
-        result = search(sys.argv[2], int(sys.argv[3])) if operation == "search" else download(
-            sys.argv[2], Path(sys.argv[3])
-        )
+        if operation == "validate":
+            title, _ = validate_epub(Path(sys.argv[2]))
+            result = {"title": title}
+        elif operation == "search":
+            result = search(sys.argv[2], int(sys.argv[3]))
+        else:
+            result = download(sys.argv[2], Path(sys.argv[3]))
         print(json.dumps(result, ensure_ascii=False))
     except (BadZipFile, ValueError, KeyError, OSError, ElementTree.ParseError) as error:
         message = str(error) if isinstance(error, ValueError) else "LibGen could not finish this request. Please try again."

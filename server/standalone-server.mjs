@@ -2007,7 +2007,7 @@ const handler = async (request, response) => {
         break;
       case "/api/settings/state": case "/api/settings/sources":
       case "/api/settings/scan": case "/api/settings/gaps":
-      case "/api/settings/ebook-search": case "/api/settings/ebook-import":
+      case "/api/settings/ebook-search": case "/api/settings/ebook-import": case "/api/settings/ebook-upload":
         if (await settingsRoute(request, response, url, (id) => catalog.some(book => book.id === id))) return;
         break;
       case "/api/library-state": await handleLibraryState(request, response); return;

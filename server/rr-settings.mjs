@@ -8,10 +8,10 @@
 // catalogue itself. It writes a request file instead; a systemd path unit
 // notices and runs the privileged rebuild. Everything here is therefore
 // read-only except for settings.json and that request file.
-import { access, readFile, writeFile, readdir, realpath, stat, chmod } from "node:fs/promises";
+import { access, readFile, writeFile, readdir, realpath, stat, chmod, open, unlink, link } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 
@@ -29,6 +29,11 @@ const LIBGEN_WORKER = fileURLToPath(new URL("./libgen-epub.py", import.meta.url)
 const execFileAsync = promisify(execFile);
 let searches = 0;
 let importing = false;
+const uploads = new Map();
+let publishUploads = Promise.resolve();
+const uploadChunkBytes = 2 * 1024 * 1024;
+const uploadMaxBytes = 100 * 1024 * 1024;
+const hour = 60 * 60 * 1000;
 
 const DEFAULT_SOURCES = [
   { id: "books", name: "Books", path: "Books", enabled: true },
@@ -159,6 +164,140 @@ async function libgenRoute(request, response, url, isIndexed) {
   } finally { importing = false; }
 }
 
+// Chunks stay below the iOS in-app browser proxy's request-body limit.
+async function readUploadBody(request, limit) {
+  if (Number(request.headers["content-length"]) > limit) return null;
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of request) {
+    length += chunk.length;
+    if (length > limit) return null;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, length);
+}
+
+async function newUpload(request, response, folder) {
+  let payload;
+  try { payload = JSON.parse(await readUploadBody(request, 2048)); } catch { /* invalid input */ }
+  const { name, size } = payload || {};
+  const match = typeof name === "string" && /^([^/\\]+)\.(epub|pdf)$/i.exec(name);
+  if (!match || !Number.isSafeInteger(size) || size <= 0 || size > uploadMaxBytes) {
+    return json(response, 400, { error: "Choose an EPUB or PDF up to 100 MB." });
+  }
+
+  // Remove abandoned partial files after a disconnect or service restart.
+  for (const entry of await readdir(folder, { withFileTypes: true })) {
+    if (!entry.isFile() || !/^\.rr-upload-[0-9a-f-]{36}\.partial$/.test(entry.name)) continue;
+    const id = entry.name.slice(11, -8);
+    const job = uploads.get(id);
+    if (job?.busy) continue;
+    const path = join(folder, entry.name);
+    const info = await stat(path).catch(() => null);
+    if (info && Date.now() - info.mtimeMs > hour) {
+      await unlink(path).catch(() => {});
+      uploads.delete(id);
+    }
+  }
+  if (uploads.size >= 6) return json(response, 429, { error: "Uploads are busy. Try again shortly." });
+  const safeStem = Array.from(match[1].normalize("NFC").replace(/[\x00-\x1f<>:"|?*]/g, " ").trim().replace(/^\.+|[. ]+$/g, "")).slice(0, 48).join("") || "Book";
+  // The scanner skips folder sidecars by name. An explicitly selected book
+  // can have a title such as "About a Boy"; preserve it as a book.
+  const sidecar = /^(?:read[ _-]?me|chronology|license|metadata|notes?|about|cover|contents?|index)(?:\b|[._-])/i;
+  const stem = sidecar.test(safeStem) ? `_${safeStem}` : safeStem;
+  const extension = match[2].toLowerCase();
+  const id = randomUUID();
+  const path = join(folder, `.rr-upload-${id}.partial`);
+  await writeFile(path, "", { flag: "wx", mode: 0o600 });
+  uploads.set(id, { path, folder, stem, extension, size, offset: 0, hash: createHash("sha256"), busy: false });
+  return json(response, 201, { uploadId: id, chunkBytes: uploadChunkBytes });
+}
+
+async function validateUpload(job) {
+  if (job.extension === "epub") return runLibgen("validate", job.path).then(result => result.title);
+  // Poppler is already installed on the Pi for the catalogue's PDF metadata.
+  const { stdout } = await execFileAsync("pdfinfo", [job.path], { timeout: 12_000, maxBuffer: 32_000 });
+  if (!/^Pages:\s*[1-9]\d*/m.test(stdout)) throw new Error("This PDF has no pages.");
+  return /^Title:[ \t]*(.*)$/m.exec(stdout)?.[1].trim().slice(0, 250) || job.stem;
+}
+
+async function publishUpload(job, digest) {
+  const receipt = join(job.folder, `.rr-upload-${digest}.json`);
+  const previous = await readJson(receipt, null);
+  if (typeof previous?.file === "string" && !/[/\\]/.test(previous.file)) {
+    const path = join(job.folder, previous.file);
+    if ((await stat(path).catch(() => null))?.isFile()) return path;
+  }
+  const primary = join(job.folder, `${job.stem}.${job.extension}`);
+  const alternate = join(job.folder, `${job.stem} [${digest.slice(0, 16)}].${job.extension}`);
+  let path = primary;
+  try { await link(job.path, path); }
+  catch (error) {
+    if (error.code !== "EEXIST") throw error;
+    path = alternate;
+    await link(job.path, path);
+  }
+  await writeFile(receipt, JSON.stringify({ file: path.slice(job.folder.length + 1) })).catch(() => {});
+  return path;
+}
+
+async function uploadRoute(request, response, url, isIndexed) {
+  const folder = await libgenFolder(await loadSettings());
+  if (!folder) return json(response, 503, { error: "New Imports is unavailable." });
+  if (request.method === "POST") return newUpload(request, response, folder);
+  if (request.method !== "PUT") return json(response, 405, { error: "Use POST to start an upload." });
+  const key = url.searchParams.get("id");
+  const job = uploads.get(key);
+  if (!job || job.folder !== folder) return json(response, 404, { error: "This upload expired. Choose the file again." });
+  const offset = url.searchParams.get("offset");
+  if (job.busy || offset !== String(job.offset)) return json(response, 409, { error: "The upload is out of order. Choose the file again." });
+
+  job.busy = true;
+  let finished = false;
+  try {
+    const chunk = await readUploadBody(request, Math.min(uploadChunkBytes, job.size - job.offset));
+    if (!chunk?.length) return json(response, 400, { error: "The file upload is incomplete or too large." });
+    const file = await open(job.path, "r+");
+    try {
+      let written = 0;
+      while (written < chunk.length) {
+        const { bytesWritten } = await file.write(chunk, written, chunk.length - written, job.offset + written);
+        if (!bytesWritten) throw new Error("File write did not advance.");
+        written += bytesWritten;
+      }
+      if (job.offset + written === job.size) await file.sync();
+    } finally { await file.close(); }
+    job.hash.update(chunk);
+    job.offset += chunk.length;
+    if (job.offset < job.size) return json(response, 202, { received: job.offset });
+
+    finished = true;
+    let title;
+    try { title = await validateUpload(job); }
+    catch (error) { return json(response, 422, { error: error.killed ? "File validation timed out." : "This file is not a readable EPUB or PDF." }); }
+    // Match the scanner's read permissions before publishing it atomically.
+    await chmod(job.path, 0o644);
+    const publication = publishUploads.then(() => publishUpload(job, job.hash.digest("hex")));
+    publishUploads = publication.then(() => undefined, () => undefined);
+    const path = await publication;
+    const id = "L" + createHash("sha1").update(path).digest("hex");
+    const indexed = isIndexed(id);
+    let queued = true;
+    if (!indexed) queued = await queueImportScan().then(() => true, () => false);
+    return json(response, 202, { id, title, indexed, queued });
+  } catch (error) {
+    finished = true;
+    console.error("Book upload:", error.message);
+    return json(response, 500, { error: "Could not save the file to New Imports. Try again." });
+  } finally {
+    job.busy = false;
+    if (finished) {
+      uploads.delete(key);
+      await unlink(job.path).catch(() => {});
+    }
+  }
+}
+
 async function coverIds() {
   try {
     const names = await readdir(COVER_DIR);
@@ -199,6 +338,10 @@ async function gapList(kind, limit = 300) {
 
 export async function settingsRoute(request, response, url, isIndexed = () => false) {
   const path = url.pathname;
+  if (path === "/api/settings/ebook-upload") {
+    await uploadRoute(request, response, url, isIndexed);
+    return true;
+  }
   if (path === "/api/settings/ebook-search" || path === "/api/settings/ebook-import") {
     await libgenRoute(request, response, url, isIndexed);
     return true;

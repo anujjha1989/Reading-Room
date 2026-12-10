@@ -16,7 +16,7 @@ type SettingsState = {
 };
 type GapBook = { id: string; title: string; author: string; format: string };
 type GapResult = { count: number; items: GapBook[] };
-type Page = "root" | "sources" | "source" | "add" | "maintenance" | "drop" | "gaps" | "gap-list" | "theme" | "about" | "summaries" | "downloads";
+type Page = "root" | "imports" | "sources" | "source" | "add" | "maintenance" | "drop" | "gaps" | "gap-list" | "theme" | "about" | "summaries" | "downloads";
 type SummaryQueueItem = { id: string; title: string; author: string; writer: string; status: string };
 type SummarySettings = { active: SummaryQueueItem | null; waiting: SummaryQueueItem[]; writer: "iphone" | "claude"; claudeAvailable: boolean };
 const summarySettingsPath = "/api/app/summaries";
@@ -63,6 +63,101 @@ type EbookResult = {
   year: string; language: string; size: string;
 };
 
+async function waitForImport(id: string, signal?: AbortSignal) {
+  for (let attempt = 0; attempt < 42 && !signal?.aborted; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 1800));
+    // Applying a new catalogue can briefly restart the Pi web service.
+    const progress = await api<{ indexed: boolean; status: string }>(`/api/settings/ebook-import?id=${id}`, { signal }).catch(() => null);
+    if (progress?.indexed) return true;
+    if (attempt >= 3 && progress?.status === "failed") return false;
+  }
+  return false;
+}
+
+type UploadResult = { id: string; title: string; indexed: boolean; queued: boolean };
+type UploadMessage = { id?: string; title: string; message: string };
+
+function BookUploads({ dropFolder, libgen, onFind, onCatalogueChanged, importedBookReady, onOpenImportedBook }: {
+  dropFolder: string; libgen?: boolean; onFind: () => void; onCatalogueChanged: () => void;
+  importedBookReady: (id: string) => boolean; onOpenImportedBook: (id: string) => void;
+}) {
+  const picker = useRef<HTMLInputElement>(null);
+  const active = useRef<AbortController | null>(null);
+  const [busy, setBusy] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const [results, setResults] = useState<UploadMessage[]>([]);
+  useEffect(() => () => active.current?.abort(), []);
+
+  async function upload(files: File[]) {
+    if (!files.length || active.current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    active.current = controller;
+    setResults([]);
+    try {
+      for (const file of files) {
+        if (signal.aborted) break;
+        try {
+          if (!/\.(epub|pdf)$/i.test(file.name) || !file.size || file.size > 100 * 1024 * 1024) {
+            throw new Error("Choose an EPUB or PDF up to 100 MB.");
+          }
+          setBusy(`Uploading ${file.name} · 0%`);
+          const started = await api<{ uploadId: string; chunkBytes: number }>("/api/settings/ebook-upload",
+            { ...post({ name: file.name, size: file.size }), signal });
+          let offset = 0;
+          let job: UploadResult | undefined;
+          while (offset < file.size) {
+            const end = Math.min(offset + started.chunkBytes, file.size);
+            const result = await api<UploadResult | { received: number }>(
+              `/api/settings/ebook-upload?id=${encodeURIComponent(started.uploadId)}&offset=${offset}`,
+              { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: await file.slice(offset, end).arrayBuffer(), signal },
+            );
+            if ("id" in result) { job = result; break; }
+            if (result.received !== end) throw new Error("The upload was interrupted. Choose the file again.");
+            offset = end;
+            setBusy(`Uploading ${file.name} · ${Math.floor(offset / file.size * 100)}%`);
+          }
+          if (!job) throw new Error("The upload was interrupted. Choose the file again.");
+          setBusy(`Indexing ${job.title}…`);
+          const indexed = job.indexed || (job.queued && await waitForImport(job.id, signal));
+          if (signal.aborted) break;
+          setResults(previous => [...previous, { id: indexed ? job.id : undefined, title: job.title,
+            message: indexed ? "Book added to Recently added." : "Saved to New Imports. It may take a moment to appear in the library." }]);
+          onCatalogueChanged();
+        } catch (error) {
+          if (!signal.aborted) setResults(previous => [...previous,
+            { title: file.name, message: error instanceof Error ? error.message : "Could not upload the file." }]);
+        }
+      }
+    } finally {
+      active.current = null;
+      if (!signal.aborted) setBusy("");
+    }
+  }
+
+  return <>
+    <div className="rr-book-drop-zone" data-dragging={dragging}
+      onDragOver={event => { if (!busy && event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDragging(true); } }}
+      onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
+      onDrop={event => { event.preventDefault(); setDragging(false); void upload(Array.from(event.dataTransfer.files)); }}>
+      <input ref={picker} type="file" accept=".epub,.pdf,application/epub+zip,application/pdf" multiple hidden
+        onChange={event => { const files = Array.from(event.currentTarget.files || []); event.currentTarget.value = ""; void upload(files); }} />
+      <Group footer={`Files are saved to ${dropFolder}. Once indexed, they appear in Recently added.`}>
+        <Row icon="plus" title="Choose files" sub="EPUB or PDF · up to 100 MB each" onClick={() => picker.current?.click()} disabled={Boolean(busy)} />
+        {libgen && <Row icon="book" title="Find EPUBs" sub="Search by title or author" onClick={onFind} disabled={Boolean(busy)} />}
+      </Group>
+    </div>
+    {busy && <p className="rr-settings-footer" role="status">{busy}</p>}
+    <div role="status">
+      {results.map((result, index) => <section className="rr-book-upload-result" key={`${result.title}:${index}`}>
+        <strong>{result.title}</strong><p>{result.message}</p>
+        {result.id && <div className="rr-settings-actions"><button type="button" className="rr-settings-primary"
+          disabled={Boolean(busy) || !importedBookReady(result.id)} onClick={() => onOpenImportedBook(result.id!)}>Open book</button></div>}
+      </section>)}
+    </div>
+  </>;
+}
+
 function EbookDownloads({ dropFolder, onCatalogueChanged }: { dropFolder: string; onCatalogueChanged: () => void }) {
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
@@ -106,15 +201,7 @@ function EbookDownloads({ dropFolder, onCatalogueChanged }: { dropFolder: string
       const job = await api<{ id: string; indexed: boolean }>("/api/settings/ebook-import", { ...post({ id: book.id }), signal });
       if (!job.indexed) {
         setBusy("Adding the EPUB to your library…");
-        let indexed = false;
-        for (let attempt = 0; attempt < 42 && !signal?.aborted; attempt++) {
-          await new Promise(resolve => setTimeout(resolve, 1800));
-          // Applying a new catalogue briefly restarts the Pi's web service.
-          const progress = await api<{ indexed: boolean; status: string }>(`/api/settings/ebook-import?id=${job.id}`, { signal }).catch(() => null);
-          if (!progress) continue;
-          if (progress.indexed) { indexed = true; break; }
-          if (attempt >= 3 && progress.status === "failed") break;
-        }
+        const indexed = await waitForImport(job.id, signal);
         if (!indexed) {
           setMessage("EPUB saved. If it does not appear, use Sync new additions.");
           return;
@@ -148,11 +235,11 @@ function EbookDownloads({ dropFolder, onCatalogueChanged }: { dropFolder: string
   </>;
 }
 
-type Props = { version: string; closing: boolean; onClose: () => void; onRefresh: () => void; onCatalogueChanged: () => void; onThemeChange: (theme: Theme) => void };
-export default function SettingsPanel({ version, closing, onClose, onRefresh, onCatalogueChanged, onThemeChange }: Props) {
+type Props = { entry: "root" | "imports"; importedBookReady: (id: string) => boolean; onOpenImportedBook: (id: string) => void; version: string; closing: boolean; onClose: () => void; onRefresh: () => void; onCatalogueChanged: () => void; onThemeChange: (theme: Theme) => void };
+export default function SettingsPanel({ entry, importedBookReady, onOpenImportedBook, version, closing, onClose, onRefresh, onCatalogueChanged, onThemeChange }: Props) {
   const [state, setState] = useState<SettingsState | null>(null);
   const [error, setError] = useState("");
-  const [page, setPage] = useState<Page>("root");
+  const [page, setPage] = useState<Page>(entry);
   const [sourceId, setSourceId] = useState("");
   const [gap, setGap] = useState<{ kind: "cover" | "author" | "title"; title: string } | null>(null);
   const [gapResult, setGapResult] = useState<GapResult | null>(null);
@@ -220,17 +307,17 @@ export default function SettingsPanel({ version, closing, onClose, onRefresh, on
     if (page === "source" || page === "add") setPage("sources");
     else if (page === "drop") setPage("maintenance");
     else if (page === "gap-list") setPage("gaps");
-    else setPage("root");
-  }, [page]);
+    else setPage(entry);
+  }, [page, entry]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.stopImmediatePropagation();
-      if (page === "root") onClose(); else back();
+      if (page === entry) onClose(); else back();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [page, back, onClose]);
+  }, [page, entry, back, onClose]);
 
   async function mutate<T>(request: () => Promise<T>, update: (result: T) => void, message: string, next?: Page) {
     if (busy) return;
@@ -266,15 +353,15 @@ export default function SettingsPanel({ version, closing, onClose, onRefresh, on
     return `${number(state.gaps.total)} books · catalogue updated ${when}${counts}`;
   };
 
-  const titles: Record<Page, string> = { root: "Settings", sources: "Library sources", source: source?.name || "Source", add: "Add a folder", maintenance: "Library maintenance", drop: "Drop folder", gaps: "Metadata & artwork", "gap-list": gap?.title || "Books", theme: "Appearance", about: "About", summaries: "Summaries", downloads: "Find EPUBs" };
+  const titles: Record<Page, string> = { root: "Settings", imports: "Add Books", sources: "Library sources", source: source?.name || "Source", add: "Add a folder", maintenance: "Library maintenance", drop: "Drop folder", gaps: "Metadata & artwork", "gap-list": gap?.title || "Books", theme: "Appearance", about: "About", summaries: "Summaries", downloads: "Find EPUBs" };
   const action = (label: string, onClick: () => void, secondary = false, disabled = false) => <button type="button" className={secondary ? "rr-settings-secondary" : "rr-settings-primary"} onClick={onClick} disabled={busy || disabled}>{label}</button>;
 
-  return <div ref={overlay} id="rr-settings-overlay" className={`rr-settings${closing ? " rr-settings-closing" : ""}`} role="dialog" aria-modal="true" aria-label="Library settings">
+  return <div ref={overlay} id="rr-settings-overlay" className={`rr-settings${page === "imports" ? " rr-add-books-settings" : ""}${closing ? " rr-settings-closing" : ""}`} role="dialog" aria-modal="true" aria-label={entry === "imports" ? titles[page] : "Library settings"}>
     <div className="rr-settings-wrap">
       <header className="rr-settings-head">
-        {page === "root" ? <span className="rr-settings-back-spacer" /> : <button type="button" aria-label="Back" className="rr-settings-back" onClick={back}>‹</button>}
+        {page === entry ? <span className="rr-settings-back-spacer" /> : <button type="button" aria-label="Back" className="rr-settings-back" onClick={back}>‹</button>}
         <h1>{titles[page]}</h1>
-        <button type="button" id="close" aria-label="Close settings" className="rr-settings-close" onClick={onClose} autoFocus>×</button>
+        <button type="button" id="close" aria-label={entry === "imports" ? "Close Add Books" : "Close settings"} className="rr-settings-close" onClick={onClose} autoFocus>×</button>
       </header>
       {error && !state ? <p className="rr-settings-footer" role="alert">Could not load settings: {error} {action("Retry", () => { void reload(); }, true)}</p> : !state ? <p className="rr-settings-footer">Loading settings…</p> : <>
         {page === "root" && <><Group>
@@ -286,6 +373,9 @@ export default function SettingsPanel({ version, closing, onClose, onRefresh, on
           {nativeApp && summaries && <Row icon="book" title="Summaries" sub={`${summaries.active ? "Writing · " : ""}${summaries.waiting.length} waiting`} onClick={() => setPage("summaries")} />}
           <Row icon="info" title="About" sub="How this works" onClick={() => setPage("about")} />
         </Group><div className="rr-settings-actions">{action("Refresh Library", onRefresh)}</div></>}
+        {page === "imports" && <BookUploads dropFolder={state.dropFolder} libgen={state.libgen}
+          onFind={() => setPage("downloads")} onCatalogueChanged={onCatalogueChanged}
+          importedBookReady={importedBookReady} onOpenImportedBook={onOpenImportedBook} />}
         {page === "downloads" && <EbookDownloads dropFolder={state.dropFolder} onCatalogueChanged={onCatalogueChanged} />}
         {page === "summaries" && <>
           {summaryError && <p className="rr-settings-footer" role="alert">{summaryError}</p>}

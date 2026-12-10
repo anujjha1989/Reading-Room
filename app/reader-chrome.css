@@ -779,7 +779,7 @@ html[data-rr-library-view="library"] .catalog .results { display: none; }
 
 /* ---- fixed icon rail: filter, sort, gear -------------------------------- */
 /* React owns all three controls; keep their fixed viewport offsets aligned. */
-html #rr-filter-btn,
+html :is(#rr-filter-btn, #rr-add-books-btn),
 html #rr-sort-btn {
   position: fixed;
   top: calc(22px + env(safe-area-inset-top));
@@ -794,27 +794,27 @@ html #rr-sort-btn {
 }
 html #rr-sort-btn   { right: calc(64px + env(safe-area-inset-right)); }
 html #rr-filter-btn { right: calc(114px + env(safe-area-inset-right)); }
-html #rr-filter-btn svg,
+html :is(#rr-filter-btn, #rr-add-books-btn) svg,
 html #rr-sort-btn svg { width: 20px; height: 20px; }
 /* Match the gear's own offset so all three line up on the title. */
 html #rr-settings-link { top: calc(22px + env(safe-area-inset-top)); }
 /* Library-only controls; the reader and the settings overlay own the screen. */
-html.rr-strip #rr-filter-btn,
+html.rr-strip :is(#rr-filter-btn, #rr-add-books-btn),
 html.rr-strip #rr-sort-btn,
-html.rr-settings-open #rr-filter-btn,
+html.rr-settings-open :is(#rr-filter-btn, #rr-add-books-btn),
 html.rr-settings-open #rr-sort-btn { display: none; }
-html:not([data-rr-library-view="library"]) #rr-filter-btn,
+html:not([data-rr-library-view="library"]) :is(#rr-filter-btn, #rr-add-books-btn),
 html:not([data-rr-library-view="library"]) #rr-sort-btn { display: none; }
 
 @media (prefers-color-scheme: dark) {
-  html:not([data-rr-theme="light"]) #rr-filter-btn,
+  html:not([data-rr-theme="light"]) :is(#rr-filter-btn, #rr-add-books-btn),
   html:not([data-rr-theme="light"]) #rr-sort-btn {
     background: rgba(48, 48, 50, .82);
     border-color: rgba(255, 255, 255, .16);
     color: #f5f5f7;
   }
 }
-html[data-rr-theme="dark"] #rr-filter-btn,
+html[data-rr-theme="dark"] :is(#rr-filter-btn, #rr-add-books-btn),
 html[data-rr-theme="dark"] #rr-sort-btn {
   background: rgba(48, 48, 50, .82);
   border-color: rgba(255, 255, 255, .16);
@@ -905,7 +905,7 @@ html[data-rr-library-view="library"] .hero h1 {
 html[data-rr-library-view="library"] .hero .search { margin: 0; }
 
 /* All three icons share one origin so they cannot drift apart. */
-html[data-rr-library-view="library"] #rr-filter-btn,
+html[data-rr-library-view="library"] :is(#rr-filter-btn, #rr-add-books-btn),
 html[data-rr-library-view="library"] #rr-sort-btn,
 html[data-rr-library-view="library"] #rr-settings-link {
   top: calc(14px + env(safe-area-inset-top));
@@ -919,13 +919,13 @@ html[data-rr-theme="dark"][data-rr-library-view="library"] #rr-settings-link {
   -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
   filter: none;
 }
-html[data-rr-library-view="library"] #rr-filter-btn,
+html[data-rr-library-view="library"] :is(#rr-filter-btn, #rr-add-books-btn),
 html[data-rr-library-view="library"] #rr-sort-btn {
   background: rgba(120, 120, 128, .20);
   border: 0;
 }
 html[data-rr-library-view="library"] #rr-settings-link svg { width: 21px; height: 21px; }
-html[data-rr-library-view="library"] #rr-filter-btn svg,
+html[data-rr-library-view="library"] :is(#rr-filter-btn, #rr-add-books-btn) svg,
 html[data-rr-library-view="library"] #rr-sort-btn svg { width: 21px; height: 21px; }
 html[data-rr-library-view="library"] #rr-settings-link { right: calc(20px + env(safe-area-inset-right)); }
 html[data-rr-library-view="library"] #rr-sort-btn      { right: calc(70px + env(safe-area-inset-right)); }
@@ -940,7 +940,7 @@ html[data-rr-library-view="library"] .catalog .filters,
  * a body class set from JS because CSS cannot ask "does this element exist".
  * ---------------------------------------------------------------------- */
 html.rr-book-open main > .hero,
-html.rr-book-open #rr-filter-btn,
+html.rr-book-open :is(#rr-filter-btn, #rr-add-books-btn),
 html.rr-book-open #rr-sort-btn,
 html.rr-book-open #rr-settings-link,
 html.rr-book-open .rr-library-dock,
@@ -1213,13 +1213,13 @@ html .catalog .book-tools { margin-top: 2px; }
 
 /* --- the menu escapes every scroll container ----------------------------- */
 html.rr-library-visible #rr-settings-link,
-html.rr-library-visible #rr-filter-btn,
+html.rr-library-visible :is(#rr-filter-btn, #rr-add-books-btn),
 html.rr-library-visible #rr-sort-btn {
   -webkit-backdrop-filter: blur(14px) !important;
   filter: none !important;
 }
 html.rr-library-visible #rr-settings-link:active,
-html.rr-library-visible #rr-filter-btn:active,
+html.rr-library-visible :is(#rr-filter-btn, #rr-add-books-btn):active,
 html.rr-library-visible #rr-sort-btn:active { opacity: .55; }
 
 
@@ -1348,12 +1348,12 @@ body > .rr-card-scrim {
 .rr-editions { animation: rr-pop var(--rr-spring-time, .46s) var(--rr-spring, cubic-bezier(.16, 1, .3, 1)) both; }
 
 /* Tap feedback on the chrome buttons, so a press is visibly acknowledged. */
-html #rr-filter-btn,
+html :is(#rr-filter-btn, #rr-add-books-btn),
 html #rr-sort-btn,
 html #rr-settings-link {
   transition: transform .12s ease, opacity .12s ease;
 }
-html #rr-filter-btn:active,
+html :is(#rr-filter-btn, #rr-add-books-btn):active,
 html #rr-sort-btn:active,
 html #rr-settings-link:active {
   transform: scale(.9);
@@ -1363,7 +1363,7 @@ html #rr-settings-link:active {
   html.rr-sort-open #rr-sort-menu, html[data-rr-library-view="library"].rr-filters-open .catalog .filters, #rr-settings-overlay, #rr-metafix, #rr-metafix .rr-mf-sheet, .rr-editions {
     animation: none !important;
   }
-  html #rr-filter-btn:active,
+  html :is(#rr-filter-btn, #rr-add-books-btn):active,
   html #rr-sort-btn:active,
   html #rr-settings-link:active {
     transform: none;
@@ -1622,12 +1622,16 @@ html.rr-books-controls .reader-panel-heading > button {
 /* Library icon rail: identical 44px hit areas and 8px gaps; the optically
    lighter gear gets a slightly larger glyph without changing its halo. */
 html.rr-library-visible #rr-settings-link,
-html.rr-library-visible #rr-filter-btn,
+html.rr-library-visible :is(#rr-filter-btn, #rr-add-books-btn),
 html.rr-library-visible #rr-sort-btn { width:44px !important;height:44px !important; }
 html.rr-library-visible #rr-settings-link { right:calc(var(--rr-library-control-inset,20px) + env(safe-area-inset-right)) !important; }
 html.rr-library-visible #rr-sort-btn { right:calc(var(--rr-library-control-inset,20px) + 52px + env(safe-area-inset-right)) !important; }
 html.rr-library-visible #rr-filter-btn { right:calc(var(--rr-library-control-inset,20px) + 104px + env(safe-area-inset-right)) !important; }
-html.rr-library-visible #rr-filter-btn svg,
+html.rr-library-visible #rr-add-books-btn { right:calc(var(--rr-library-control-inset,20px) + 156px + env(safe-area-inset-right)) !important; }
+@media (width <= 360px) {
+  html[data-rr-library-view="library"].rr-library-visible main > .hero h1 { font-size:27px; }
+}
+html.rr-library-visible :is(#rr-filter-btn, #rr-add-books-btn) svg,
 html.rr-library-visible #rr-sort-btn svg { width:22px !important;height:22px !important; }
 
 @media (prefers-reduced-motion:reduce) {
@@ -1752,7 +1756,7 @@ html.rr-books-controls .rr-close-btn { animation: none !important; }
   }
 }
 html.rr-library-visible #rr-settings-link,
-html.rr-library-visible #rr-filter-btn,
+html.rr-library-visible :is(#rr-filter-btn, #rr-add-books-btn),
 html.rr-library-visible #rr-sort-btn {
   background: linear-gradient(145deg, rgba(255, 255, 255, .27), rgba(120, 120, 128, .15) 48%, rgba(120, 120, 128, .24)) !important;
   color: #1c1c1e !important;
@@ -1762,7 +1766,7 @@ html.rr-library-visible #rr-sort-btn {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .54), 0 3px 12px rgba(0, 0, 0, .12);
 }
 html.rr-library-visible #rr-settings-link svg,
-html.rr-library-visible #rr-filter-btn svg,
+html.rr-library-visible :is(#rr-filter-btn, #rr-add-books-btn) svg,
 html.rr-library-visible #rr-sort-btn svg {
   width: 23px !important; height: 23px !important;
   stroke-width: 1.9 !important;
@@ -1772,7 +1776,7 @@ html.rr-library-visible #rr-settings-link svg {
 }
 @media (prefers-color-scheme: dark) {
   html:not([data-rr-theme="light"]).rr-library-visible #rr-settings-link,
-  html:not([data-rr-theme="light"]).rr-library-visible #rr-filter-btn,
+  html:not([data-rr-theme="light"]).rr-library-visible :is(#rr-filter-btn, #rr-add-books-btn),
   html:not([data-rr-theme="light"]).rr-library-visible #rr-sort-btn {
     /* A lighter fill and a full-strength glyph: on black, a 20% grey disc with a
        dimmed icon disappears. */
@@ -1782,7 +1786,7 @@ html.rr-library-visible #rr-settings-link svg {
   }
 }
 html[data-rr-theme="dark"].rr-library-visible #rr-settings-link,
-html[data-rr-theme="dark"].rr-library-visible #rr-filter-btn,
+html[data-rr-theme="dark"].rr-library-visible :is(#rr-filter-btn, #rr-add-books-btn),
 html[data-rr-theme="dark"].rr-library-visible #rr-sort-btn {
   background: linear-gradient(145deg, rgba(255, 255, 255, .25), rgba(142, 142, 147, .24) 48%, rgba(70, 70, 78, .48)) !important;
   border-color: rgba(255, 255, 255, .18) !important;
@@ -1826,11 +1830,11 @@ html[data-rr-theme="dark"] #rr-sort-menu {
   #rr-settings-overlay { animation: none !important; }
 }
 /* Home controls grow from their own centre; hiding Home reverses that path. */
-#rr-filter-btn, #rr-sort-btn, #rr-settings-link {
+:is(#rr-filter-btn, #rr-add-books-btn), #rr-sort-btn, #rr-settings-link {
   transition: opacity .24s linear, transform var(--rr-spring-time) var(--rr-spring) !important;
   transform-origin: center !important;
 }
-html:not([data-rr-library-view="library"]) #rr-filter-btn,
+html:not([data-rr-library-view="library"]) :is(#rr-filter-btn, #rr-add-books-btn),
 html:not([data-rr-library-view="library"]) #rr-sort-btn,
 html.rr-book-open #rr-settings-link {
   opacity: 0 !important;
@@ -1953,7 +1957,7 @@ html .rr-react-sheet-trigger, html.rr-books-controls .rr-close-btn {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #rr-filter-btn, #rr-sort-btn, #rr-settings-link, #rr-sort-menu, html[data-rr-library-view="library"] .catalog .filters, html .rr-react-sheet-trigger, html.rr-books-controls .rr-close-btn {
+  :is(#rr-filter-btn, #rr-add-books-btn), #rr-sort-btn, #rr-settings-link, #rr-sort-menu, html[data-rr-library-view="library"] .catalog .filters, html .rr-react-sheet-trigger, html.rr-books-controls .rr-close-btn {
     animation: none !important;
     transition: opacity .12s linear !important;
   }
