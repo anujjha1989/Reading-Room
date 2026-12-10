@@ -778,7 +778,7 @@ html[data-rr-library-view="library"] .catalog .catalog-toolbar { display: none; 
 html[data-rr-library-view="library"] .catalog .results { display: none; }
 
 /* ---- fixed icon rail: filter, sort, gear -------------------------------- */
-/* React owns all three controls; keep their fixed viewport offsets aligned. */
+/* React owns the Library controls; keep their viewport offsets aligned. */
 html :is(#rr-filter-btn, #rr-add-books-btn),
 html #rr-sort-btn {
   position: fixed;
@@ -796,7 +796,7 @@ html #rr-sort-btn   { right: calc(64px + env(safe-area-inset-right)); }
 html #rr-filter-btn { right: calc(114px + env(safe-area-inset-right)); }
 html :is(#rr-filter-btn, #rr-add-books-btn) svg,
 html #rr-sort-btn svg { width: 20px; height: 20px; }
-/* Match the gear's own offset so all three line up on the title. */
+/* Match the gear offset so the controls line up with the title. */
 html #rr-settings-link { top: calc(22px + env(safe-area-inset-top)); }
 /* Library-only controls; the reader and the settings overlay own the screen. */
 html.rr-strip :is(#rr-filter-btn, #rr-add-books-btn),
@@ -904,7 +904,7 @@ html[data-rr-library-view="library"] .hero h1 {
 }
 html[data-rr-library-view="library"] .hero .search { margin: 0; }
 
-/* All three icons share one origin so they cannot drift apart. */
+/* The icons share one origin so they cannot drift apart. */
 html[data-rr-library-view="library"] :is(#rr-filter-btn, #rr-add-books-btn),
 html[data-rr-library-view="library"] #rr-sort-btn,
 html[data-rr-library-view="library"] #rr-settings-link {
@@ -1619,17 +1619,20 @@ html.rr-books-controls .reader-panel-heading > button {
 /* Sleep is a real stepper: minus and plus are distinct targets, while the
    remaining time sits still in the middle. */
 
-/* Library icon rail: identical 44px hit areas and 8px gaps; the optically
-   lighter gear gets a slightly larger glyph without changing its halo. */
+/* Keep every Library control at 44px with smaller gaps on narrow phones. */
 html.rr-library-visible #rr-settings-link,
 html.rr-library-visible :is(#rr-filter-btn, #rr-add-books-btn),
 html.rr-library-visible #rr-sort-btn { width:44px !important;height:44px !important; }
 html.rr-library-visible #rr-settings-link { right:calc(var(--rr-library-control-inset,20px) + env(safe-area-inset-right)) !important; }
-html.rr-library-visible #rr-sort-btn { right:calc(var(--rr-library-control-inset,20px) + 52px + env(safe-area-inset-right)) !important; }
-html.rr-library-visible #rr-filter-btn { right:calc(var(--rr-library-control-inset,20px) + 104px + env(safe-area-inset-right)) !important; }
-html.rr-library-visible #rr-add-books-btn { right:calc(var(--rr-library-control-inset,20px) + 156px + env(safe-area-inset-right)) !important; }
+html.rr-library-visible #rr-sort-btn { right:calc(var(--rr-library-control-inset,20px) + var(--rr-library-control-step,52px) + env(safe-area-inset-right)) !important; }
+html.rr-library-visible #rr-filter-btn { right:calc(var(--rr-library-control-inset,20px) + 2 * var(--rr-library-control-step,52px) + env(safe-area-inset-right)) !important; }
+html.rr-library-visible #rr-add-books-btn { right:calc(var(--rr-library-control-inset,20px) + 3 * var(--rr-library-control-step,52px) + env(safe-area-inset-right)) !important; }
 @media (width <= 360px) {
-  html[data-rr-library-view="library"].rr-library-visible main > .hero h1 { font-size:27px; }
+  html[data-rr-library-view="library"].rr-library-visible {
+    --rr-library-control-step:48px;
+    --rr-library-control-inset:14px;
+  }
+  html[data-rr-library-view="library"].rr-library-visible main > .hero h1 { font-size:24px; }
 }
 html.rr-library-visible :is(#rr-filter-btn, #rr-add-books-btn) svg,
 html.rr-library-visible #rr-sort-btn svg { width:22px !important;height:22px !important; }

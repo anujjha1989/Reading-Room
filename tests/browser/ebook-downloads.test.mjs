@@ -128,18 +128,26 @@ for (const engine of ["chromium", "webkit"]) test(`${engine}: Add Books uploads 
   await page.goto(preview.url);
   await page.getByRole("button", { name: "Browse full library" }).click();
   const add = page.getByRole("button", { name: "Add Books", exact: true });
-  const geometry = await add.evaluate(button => {
-    const bounds = button.getBoundingClientRect();
-    const glyph = button.querySelector("svg").getBoundingClientRect();
-    const title = document.querySelector(".hero h1").getBoundingClientRect();
-    const filter = document.querySelector("#rr-filter-btn").getBoundingClientRect();
-    return { x: glyph.x + glyph.width / 2 - bounds.x - bounds.width / 2, y: glyph.y + glyph.height / 2 - bounds.y - bounds.height / 2,
-      width: bounds.width, titleOverlaps: title.x + 100 > bounds.x, filterOverlaps: bounds.right > filter.left };
-  });
-  assert.ok(Math.abs(geometry.x) < 1 && Math.abs(geometry.y) < 1, JSON.stringify(geometry));
-  assert.equal(geometry.width, 44);
-  assert.equal(geometry.titleOverlaps, false);
-  assert.equal(geometry.filterOverlaps, false);
+  for (const width of [320, 393]) {
+    await page.setViewportSize({ width, height: 740 });
+    const geometry = await add.evaluate(button => {
+      const bounds = button.getBoundingClientRect();
+      const glyph = button.querySelector("svg").getBoundingClientRect();
+      const title = document.createRange();
+      title.selectNodeContents(document.querySelector(".hero h1"));
+      const filter = document.querySelector("#rr-filter-btn").getBoundingClientRect();
+      return {
+        x: glyph.x + glyph.width / 2 - bounds.x - bounds.width / 2,
+        y: glyph.y + glyph.height / 2 - bounds.y - bounds.height / 2,
+        width: bounds.width,
+        afterTitle: bounds.left - title.getBoundingClientRect().right,
+        beforeFilter: filter.left - bounds.right,
+      };
+    });
+    assert.ok(Math.abs(geometry.x) < 1 && Math.abs(geometry.y) < 1, JSON.stringify(geometry));
+    assert.equal(geometry.width, 44);
+    assert.ok(geometry.afterTitle >= 6 && geometry.beforeFilter >= 4, JSON.stringify({width, ...geometry}));
+  }
   await add.click();
   const dialog = page.getByRole("dialog", { name: "Add Books" });
   const picker = page.waitForEvent("filechooser");
