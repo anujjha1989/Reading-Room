@@ -121,10 +121,12 @@ export default function LibraryChrome(props: Props) {
 
   return <>
     <div id="rr-popover-scrim" onClick={closePopovers} />
-    <button id="rr-add-books-btn" type="button" aria-label="Add Books" aria-haspopup="dialog" onClick={() => openSettings("imports")}><Icon name="plus" /></button>
-    <button id="rr-filter-btn" type="button" aria-label="Filter library" aria-expanded={props.filtersOpen} onClick={() => { const next = !props.filtersOpen; setSortOpen(false); props.onFiltersOpenChange(next); }}><Icon name="filter" /></button>
-    <button id="rr-sort-btn" type="button" aria-label="Sort and view options" aria-expanded={sortOpen} onClick={() => { const next = !sortOpen; props.onFiltersOpenChange(false); setSortOpen(next); }}><Icon name="more" /></button>
-    <button id="rr-settings-link" type="button" aria-label="Library settings" onClick={() => openSettings()}><Icon name="gear" /></button>
+    <div className="rr-library-actions" role="group" aria-label="Library controls">
+      <button id="rr-add-books-btn" type="button" aria-label="Add Books" aria-haspopup="dialog" onClick={() => openSettings("imports")}><Icon name="plus" /></button>
+      <button id="rr-filter-btn" type="button" aria-label="Filter library" aria-expanded={props.filtersOpen} onClick={() => { const next = !props.filtersOpen; setSortOpen(false); props.onFiltersOpenChange(next); }}><Icon name="filter" /></button>
+      <button id="rr-sort-btn" type="button" aria-label="Sort and view options" aria-expanded={sortOpen} onClick={() => { const next = !sortOpen; props.onFiltersOpenChange(false); setSortOpen(next); }}><Icon name="more" /></button>
+      <button id="rr-settings-link" type="button" aria-label="Library settings" onClick={() => openSettings()}><Icon name="gear" /></button>
+    </div>
     <div id="rr-sort-menu" role="menu">
       {(["thumbnails", "list"] as const).map((mode) => <button type="button" role="menuitemradio" aria-checked={props.displayMode === mode} key={mode} onClick={() => { props.onDisplayModeChange(mode); closePopovers(); }}><Tick /><span>{mode === "thumbnails" ? "▦ Thumbnails" : "☷ List"}</span></button>)}
       <hr /><div className="rr-menu-label">Cover size</div>

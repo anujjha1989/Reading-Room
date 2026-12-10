@@ -146,7 +146,7 @@ for (const engine of ["chromium", "webkit"]) test(`${engine}: Add Books uploads 
     });
     assert.ok(Math.abs(geometry.x) < 1 && Math.abs(geometry.y) < 1, JSON.stringify(geometry));
     assert.equal(geometry.width, 44);
-    assert.ok(geometry.afterTitle >= 6 && geometry.beforeFilter >= 4, JSON.stringify({width, ...geometry}));
+    assert.ok(geometry.afterTitle >= 6 && Math.abs(geometry.beforeFilter) < 1, JSON.stringify({width, ...geometry}));
   }
   await add.click();
   const dialog = page.getByRole("dialog", { name: "Add Books" });

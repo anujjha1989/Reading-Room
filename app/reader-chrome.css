@@ -885,51 +885,32 @@ html[data-rr-library-view="library"] main > .hero {
   top: 0; left: 0; right: 0;
   z-index: 128;
   padding: calc(14px + env(safe-area-inset-top)) max(20px, calc((100vw - 1200px)/2)) 14px;
-  gap: 18px;
+  gap: var(--rr-library-header-gap);
   background: var(--paper);
   border-bottom: 1px solid transparent;
 }
-/* The grid scrolls under it, so reserve the band's height. */
-html[data-rr-library-view="library"] main > .catalog {
-  padding-top: calc(150px + env(safe-area-inset-top));
+html[data-rr-library-view="library"] {
+  --rr-library-header-top: calc(14px + env(safe-area-inset-top));
+  --rr-library-action-size: 44px;
+  --rr-library-header-gap: 16px;
+  --rr-library-search-height: 48px;
 }
-html[data-rr-library-view="library"] .hero h1 {
+/* The fixed header leaves a 16px gap after Search in both catalogue layouts. */
+html[data-rr-library-view="library"] main > .catalog {
+  padding-top: calc(var(--rr-library-header-top) + var(--rr-library-action-size) +
+    var(--rr-library-header-gap) + var(--rr-library-search-height) + 16px);
+}
+html[data-rr-library-view="library"] .catalog > .grid { padding-top: 0; }
+html[data-rr-library-view="library"].rr-library-visible main > .hero h1 {
   font-size: 32px;
   line-height: 1.15;
   padding-right: 0;
   /* Sit on the icon row rather than above it: the rail is centred on this line. */
-  min-height: 42px;
+  min-height: var(--rr-library-action-size);
   display: flex;
   align-items: center;
 }
-html[data-rr-library-view="library"] .hero .search { margin: 0; }
-
-/* The icons share one origin so they cannot drift apart. */
-html[data-rr-library-view="library"] :is(#rr-filter-btn, #rr-add-books-btn),
-html[data-rr-library-view="library"] #rr-sort-btn,
-html[data-rr-library-view="library"] #rr-settings-link {
-  top: calc(14px + env(safe-area-inset-top));
-  width: 42px; height: 42px;
-  z-index: 129;
-}
-html[data-rr-library-view="library"] #rr-settings-link,
-html[data-rr-theme="dark"][data-rr-library-view="library"] #rr-settings-link {
-  background: rgba(120, 120, 128, .20);
-  border: 0;
-  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
-  filter: none;
-}
-html[data-rr-library-view="library"] :is(#rr-filter-btn, #rr-add-books-btn),
-html[data-rr-library-view="library"] #rr-sort-btn {
-  background: rgba(120, 120, 128, .20);
-  border: 0;
-}
-html[data-rr-library-view="library"] #rr-settings-link svg { width: 21px; height: 21px; }
-html[data-rr-library-view="library"] :is(#rr-filter-btn, #rr-add-books-btn) svg,
-html[data-rr-library-view="library"] #rr-sort-btn svg { width: 21px; height: 21px; }
-html[data-rr-library-view="library"] #rr-settings-link { right: calc(20px + env(safe-area-inset-right)); }
-html[data-rr-library-view="library"] #rr-sort-btn      { right: calc(70px + env(safe-area-inset-right)); }
-html[data-rr-library-view="library"] #rr-filter-btn    { right: calc(120px + env(safe-area-inset-right)); }
+html[data-rr-library-view="library"] .hero .search { height: var(--rr-library-search-height); margin: 0; }
 
 /* Popovers hang below the frozen band. */
 html[data-rr-library-view="library"] .catalog .filters,
@@ -1619,23 +1600,14 @@ html.rr-books-controls .reader-panel-heading > button {
 /* Sleep is a real stepper: minus and plus are distinct targets, while the
    remaining time sits still in the middle. */
 
-/* Keep every Library control at 44px with smaller gaps on narrow phones. */
-html.rr-library-visible #rr-settings-link,
-html.rr-library-visible :is(#rr-filter-btn, #rr-add-books-btn),
-html.rr-library-visible #rr-sort-btn { width:44px !important;height:44px !important; }
-html.rr-library-visible #rr-settings-link { right:calc(var(--rr-library-control-inset,20px) + env(safe-area-inset-right)) !important; }
-html.rr-library-visible #rr-sort-btn { right:calc(var(--rr-library-control-inset,20px) + var(--rr-library-control-step,52px) + env(safe-area-inset-right)) !important; }
-html.rr-library-visible #rr-filter-btn { right:calc(var(--rr-library-control-inset,20px) + 2 * var(--rr-library-control-step,52px) + env(safe-area-inset-right)) !important; }
-html.rr-library-visible #rr-add-books-btn { right:calc(var(--rr-library-control-inset,20px) + 3 * var(--rr-library-control-step,52px) + env(safe-area-inset-right)) !important; }
-@media (width <= 360px) {
-  html[data-rr-library-view="library"].rr-library-visible {
-    --rr-library-control-step:48px;
-    --rr-library-control-inset:14px;
-  }
-  html[data-rr-library-view="library"].rr-library-visible main > .hero h1 { font-size:24px; }
+html.rr-library-visible #rr-settings-link {
+  width:44px !important; height:44px !important;
+  right:calc(var(--rr-library-control-inset,20px) + env(safe-area-inset-right)) !important;
 }
-html.rr-library-visible :is(#rr-filter-btn, #rr-add-books-btn) svg,
-html.rr-library-visible #rr-sort-btn svg { width:22px !important;height:22px !important; }
+@media (width <= 360px) {
+  html[data-rr-library-view="library"] { --rr-library-control-inset: 14px; }
+  html[data-rr-library-view="library"].rr-library-visible main > .hero h1 { font-size: 27px; }
+}
 
 @media (prefers-reduced-motion:reduce) {
   .reader-turn-next .epub-stage,.reader-turn-next .pdf-pages,.reader-turn-next .comic-pages,
@@ -1758,9 +1730,7 @@ html.rr-books-controls .rr-close-btn { animation: none !important; }
     visibility: hidden !important;
   }
 }
-html.rr-library-visible #rr-settings-link,
-html.rr-library-visible :is(#rr-filter-btn, #rr-add-books-btn),
-html.rr-library-visible #rr-sort-btn {
+html.rr-library-visible #rr-settings-link {
   background: linear-gradient(145deg, rgba(255, 255, 255, .27), rgba(120, 120, 128, .15) 48%, rgba(120, 120, 128, .24)) !important;
   color: #1c1c1e !important;
   border: 1px solid rgba(255, 255, 255, .48) !important;
@@ -1778,9 +1748,7 @@ html.rr-library-visible #rr-settings-link svg {
   width: 26px !important; height: 26px !important;
 }
 @media (prefers-color-scheme: dark) {
-  html:not([data-rr-theme="light"]).rr-library-visible #rr-settings-link,
-  html:not([data-rr-theme="light"]).rr-library-visible :is(#rr-filter-btn, #rr-add-books-btn),
-  html:not([data-rr-theme="light"]).rr-library-visible #rr-sort-btn {
+  html:not([data-rr-theme="light"]).rr-library-visible #rr-settings-link {
     /* A lighter fill and a full-strength glyph: on black, a 20% grey disc with a
        dimmed icon disappears. */
     background: linear-gradient(145deg, rgba(255, 255, 255, .25), rgba(142, 142, 147, .24) 48%, rgba(70, 70, 78, .48)) !important;
@@ -1788,9 +1756,7 @@ html.rr-library-visible #rr-settings-link svg {
     color: #ffffff !important;
   }
 }
-html[data-rr-theme="dark"].rr-library-visible #rr-settings-link,
-html[data-rr-theme="dark"].rr-library-visible :is(#rr-filter-btn, #rr-add-books-btn),
-html[data-rr-theme="dark"].rr-library-visible #rr-sort-btn {
+html[data-rr-theme="dark"].rr-library-visible #rr-settings-link {
   background: linear-gradient(145deg, rgba(255, 255, 255, .25), rgba(142, 142, 147, .24) 48%, rgba(70, 70, 78, .48)) !important;
   border-color: rgba(255, 255, 255, .18) !important;
   color: #ffffff !important;
@@ -1966,5 +1932,72 @@ html .rr-react-sheet-trigger, html.rr-books-controls .rr-close-btn {
   }
   #rr-settings-overlay, #rr-settings-overlay.rr-settings-closing {
     animation: none !important;
+  }
+}
+
+
+/* One material behind four distinct Library actions. */
+.rr-library-actions {
+  display: contents;
+  --rr-toolbar-fill: linear-gradient(160deg, #fffffff0, #e5e5eae0);
+  --rr-toolbar-rim: #3c3c431f;
+}
+html[data-rr-library-view="library"].rr-library-visible .rr-library-actions {
+  position: fixed;
+  z-index: 130;
+  top: var(--rr-library-header-top);
+  right: calc(var(--rr-library-control-inset, 20px) + env(safe-area-inset-right));
+  display: flex;
+  width: calc(4 * var(--rr-library-action-size));
+  border-radius: 999px;
+  background: var(--rr-toolbar-fill);
+  -webkit-backdrop-filter: blur(14px) saturate(1.5);
+  backdrop-filter: blur(14px) saturate(1.5);
+  box-shadow: inset 0 1px #ffffff52, inset 0 0 0 1px var(--rr-toolbar-rim), 0 3px 10px #0002;
+}
+html[data-rr-theme="dark"] .rr-library-actions {
+  --rr-toolbar-fill: linear-gradient(160deg, #3b3b3ef0, #242426f0);
+  --rr-toolbar-rim: #ffffff2e;
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-rr-theme="light"]) .rr-library-actions {
+    --rr-toolbar-fill: linear-gradient(160deg, #3b3b3ef0, #242426f0);
+    --rr-toolbar-rim: #ffffff2e;
+  }
+}
+html[data-rr-library-view="library"].rr-library-visible .rr-library-actions > :is(#rr-add-books-btn, #rr-filter-btn, #rr-sort-btn, #rr-settings-link) {
+  position: static;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  width: var(--rr-library-action-size) !important;
+  height: var(--rr-library-action-size) !important;
+  padding: 0;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.rr-library-actions > :is(#rr-add-books-btn, #rr-filter-btn, #rr-sort-btn, #rr-settings-link):focus-visible { outline: 2px solid #4389e4; outline-offset: -3px; }
+html[data-rr-library-view="library"].rr-library-visible .rr-library-actions > :is(#rr-add-books-btn, #rr-filter-btn, #rr-sort-btn, #rr-settings-link)[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--rr-library-icon) 12%, transparent) !important;
+}
+html.rr-settings-open[data-rr-library-view="library"].rr-library-visible .rr-library-actions,
+html.rr-strip[data-rr-library-view="library"].rr-library-visible .rr-library-actions { visibility: hidden; }
+@media (prefers-reduced-transparency: reduce) {
+  html[data-rr-library-view="library"].rr-library-visible .rr-library-actions {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--rr-toolbar-fill-solid, #ededf0);
+  }
+  html[data-rr-theme="dark"] .rr-library-actions { --rr-toolbar-fill-solid: #303033; }
+}
+@media (prefers-reduced-transparency: reduce) and (prefers-color-scheme: dark) {
+  html:not([data-rr-theme="light"]) .rr-library-actions { --rr-toolbar-fill-solid: #303033; }
+}
+@media (prefers-contrast: more) {
+  html[data-rr-library-view="library"].rr-library-visible .rr-library-actions {
+    outline: 1px solid var(--rr-library-icon);
   }
 }

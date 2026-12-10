@@ -72,6 +72,20 @@ for (const engine of ['chromium', 'webkit']) test(`${engine}: desktop sidebar ro
     assert.equal(dock.direction, 'row'); assert.equal(dock.buttonDirection, 'column');
     assert.ok(dock.bottom <= 852 && dock.bottom > 750, 'mobile/tablet dock remains at the bottom');
   }
+  await page.locator(".rr-library-dock").getByRole("button", {name:"Browse full library",exact:true}).click();
+  for (const width of [320, 402, 1440]) {
+    await page.setViewportSize({ width, height: 852 });
+    await page.locator(".catalog .book").first().waitFor();
+    const geometry = await page.evaluate(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const pill = rect(".rr-library-actions"), search = rect(".hero .search"), book = rect(".catalog .book");
+      return { width:pill.width, height:pill.height, gap:book.top - search.bottom };
+    });
+    assert.equal(geometry.width, 176);
+    assert.equal(geometry.height, 44);
+    assert.ok(Math.abs(geometry.gap - 16) < 1, JSON.stringify({width, ...geometry}));
+  }
+  await page.locator(".rr-library-dock").getByRole("button", {name:"Home",exact:true}).click();
   await page.getByRole('button',{name:'See all Complete Works',exact:true}).click();
   const search = page.getByRole('textbox',{name:'Search library',exact:true});
   await search.fill('Aftre Rain');

@@ -760,7 +760,7 @@ export default function LibraryClient() {
 
     <section className="hero compact-hero">
       <div><p className="eyebrow">CURATED FROM YOUR COLLECTION</p><h1>{chromeView === "home" && <HomeBooksMark />}{chromeView === "home" ? "Books" : chromeView === "favorites" || view === "favorites" ? "My Books" : view === "recent" ? "Recently opened" : view === "continue" ? "Continue reading" : "Library"}</h1></div>
-      <label className="search"><span aria-hidden="true">⌕</span><input aria-label="Search library" value={query} onChange={(event) => { setQuery(event.target.value); setVisible(20); }} placeholder="Search title, author, series or collection…" /><kbd aria-hidden="true">{shortcutKey}</kbd></label>
+      <label className="search"><span aria-hidden="true">⌕</span><input aria-label="Search library" value={query} onChange={(event) => { setQuery(event.target.value); setVisible(20); }} placeholder="Search library" /><kbd aria-hidden="true">{shortcutKey}</kbd></label>
       {view === "favorites" && <div className="category-chips rr-my-shelves" role="tablist" aria-label="My Books">
         {([["favorites", "Favorites", favorites.length], ["finished", "Finished", finishedBooks.length]] as const)
           .map(([key, label, count]) => <button key={key} role="tab" aria-selected={myShelf === key} aria-pressed={myShelf === key} onClick={() => { setMyShelf(key); setVisible(20); }}>{label}{count ? <b>{count}</b> : null}</button>)}
