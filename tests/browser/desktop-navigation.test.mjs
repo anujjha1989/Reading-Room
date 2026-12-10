@@ -22,10 +22,12 @@ for (const engine of ['chromium', 'webkit']) test(`${engine}: desktop sidebar ro
     else errors.push(e.message);
   });
   await page.route('**/catalog.json', r => r.fulfill({ json: rows }));
-  await page.route('**/api/library-state', r => r.fulfill({ json: { states: rows.map(row => ({ bookId: row.id, status: 'reading', favorite: true, progress: .25 })) } }));
+  await page.route('**/api/library-state', r => r.fulfill({ json: { states: rows.map(row => ({ bookId: row.id, status: 'reading', favorite: true, progress: .25, lastOpened: 123, updatedAt: 123 })) } }));
   await page.route('**/api/cover?**', r => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="300" height="450" fill="#183544"/></svg>' }));
   await page.goto(preview.url); assert.equal(await page.title(), 'Home Books');
-  await page.locator('.smart-shelf').first().waitFor();
+  await page.getByRole('heading', {name:'Continue',exact:true}).waitFor();
+  assert.equal(await page.getByRole('heading', {name:'Recently Opened',exact:true}).count(),0);
+  await page.getByRole('heading', {name:'Recently added',exact:true}).waitFor();
   for (const theme of ['light', 'dark']) {
     await page.evaluate(theme => document.documentElement.dataset.rrTheme = theme, theme);
     for (const width of [1200, 1440, 1728, 2048]) {
@@ -70,6 +72,21 @@ for (const engine of ['chromium', 'webkit']) test(`${engine}: desktop sidebar ro
     assert.equal(dock.direction, 'row'); assert.equal(dock.buttonDirection, 'column');
     assert.ok(dock.bottom <= 852 && dock.bottom > 750, 'mobile/tablet dock remains at the bottom');
   }
+  await page.getByRole('button',{name:'See all Complete Works',exact:true}).click();
+  const search = page.getByRole('textbox',{name:'Search library',exact:true});
+  await search.fill('Aftre Rain');
+  await page.getByText('No books found',{exact:true}).waitFor();
+  await page.locator('.empty').getByRole('button',{name:'Clear filters',exact:true}).click();
+  assert.equal(await search.inputValue(),'Aftre Rain');
+  await page.getByRole('button',{name:'After Rain',exact:true}).waitFor();
+  await page.getByRole('button',{name:'After Rain',exact:true}).click();
+  assert.equal(await search.inputValue(),'After Rain');
+  await page.getByRole('button',{name:'Open After Rain by William Trevor',exact:true}).first().waitFor();
+  await search.fill('Wiliam Trevor');
+  await page.getByRole('button',{name:'William Trevor',exact:true}).waitFor();
+  await search.fill('xyzzy');
+  await page.getByText('Try a shorter title or the author’s name.',{exact:true}).waitFor();
+  assert.equal(await page.locator('.empty').getByRole('button',{name:'Clear filters',exact:true}).count(),0);
   assert.deepEqual(errors, []);
   assert.ok(resizeWarnings.length <= 2, 'responsive observers must settle, not continuously loop');
   if (resizeWarnings.length) t.diagnostic(`${resizeWarnings.length} transient WebKit viewport-resize notification; settled geometry passed`);

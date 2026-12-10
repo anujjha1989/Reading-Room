@@ -263,12 +263,6 @@ export function cardTitle(book: ShelfBook): string {
   return /\bcomplete works\b/i.test(book.title) ? completeLabel(book) : book.title;
 }
 
-export function recentlyOpened<T extends ShelfBook>(books: T[], states: Record<string, ShelfState>): T[] {
-  return books
-    .filter((book) => Number(states[book.id]?.lastOpened) > 0)
-    .sort((a, b) => Number(states[b.id].lastOpened) - Number(states[a.id].lastOpened));
-}
-
 export function continueProgress(state: ShelfState | undefined) {
   // Missing measurements are not zero. Older scroll-mode saves contain a CFI
   // and a chapter label only; preserve that place and measure on next opening.
