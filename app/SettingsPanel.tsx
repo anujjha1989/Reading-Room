@@ -27,7 +27,7 @@ const post = (body: object): RequestInit => ({ method: "POST", headers: { "Conte
 async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, options);
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || `Request failed (${response.status})`);
+  if (!response.ok) throw Object.assign(new Error(body.error || `Request failed (${response.status})`), { status: response.status });
   return body as T;
 }
 function savedTheme(): Theme {
@@ -198,7 +198,28 @@ function EbookDownloads({ dropFolder, onCatalogueChanged }: { dropFolder: string
     setBusy("Downloading and verifying EPUB…");
     setMessage("");
     try {
-      const job = await api<{ id: string; indexed: boolean }>("/api/settings/ebook-import", { ...post({ id: book.id }), signal });
+      type ImportStatus = { id?: string; indexed?: boolean; downloading?: boolean; queued?: boolean };
+      const path = "/api/settings/ebook-import";
+      let job = await api<ImportStatus>(path, { ...post({ id: book.id }), signal }).catch(error => {
+        if (error.status === 504) return { downloading: true } as ImportStatus;
+        throw error;
+      });
+      for (let attempt = 0; job.downloading && attempt < 42 && !signal?.aborted; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 1800));
+        job = await api<ImportStatus>(`${path}?id=${encodeURIComponent(book.id)}`, { signal }).catch(error => {
+          if (error.status === 504 || error instanceof TypeError) return { downloading: true };
+          throw error;
+        });
+      }
+      if (signal?.aborted) return;
+      if (!job.id) {
+        setMessage("The download is still unconfirmed. Check Recently added or try this edition again.");
+        return;
+      }
+      if (job.queued === false) {
+        setMessage("EPUB saved. Use Sync new additions to add it to your library.");
+        return;
+      }
       if (!job.indexed) {
         setBusy("Adding the EPUB to your library…");
         const indexed = await waitForImport(job.id, signal);

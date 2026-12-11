@@ -28,7 +28,8 @@ const LIBGEN_DROP = process.env.READING_ROOM_LIBGEN_DROP;
 const LIBGEN_WORKER = fileURLToPath(new URL("./libgen-epub.py", import.meta.url));
 const execFileAsync = promisify(execFile);
 let searches = 0;
-let importing = false;
+let importing = null;
+const importResults = new Map();
 const uploads = new Map();
 let publishUploads = Promise.resolve();
 const uploadChunkBytes = 2 * 1024 * 1024;
@@ -128,6 +129,20 @@ async function libgenRoute(request, response, url, isIndexed) {
 
   if (request.method === "GET") {
     const id = url.searchParams.get("id") || "";
+    if (/^[0-9a-f]{32}$/.test(id)) {
+      if (importing === id) return json(response, 200, { downloading: true });
+      const result = importResults.get(id);
+      if (result?.error) return json(response, 502, result);
+      if (result) return json(response, 200, { ...result, indexed: isIndexed(result.id) });
+      // Catalogue installation may restart the server between status checks.
+      const file = (await readdir(folder, { withFileTypes: true }))
+        .find(entry => entry.isFile() && entry.name.endsWith(` [libgen-${id}].epub`));
+      if (file) {
+        const libraryId = "L" + createHash("sha1").update(join(folder, file.name)).digest("hex");
+        return json(response, 200, { id: libraryId, indexed: isIndexed(libraryId) });
+      }
+      return json(response, 404, { error: "Download status is unavailable. You can retry this edition." });
+    }
     if (!/^L[0-9a-f]{40}$/.test(id)) return json(response, 400, { error: "Invalid import ID." });
     const pending = await access(REQUEST).then(() => true, () => false);
     const status = await readJson(STATUS, { state: "idle" });
@@ -149,19 +164,30 @@ async function libgenRoute(request, response, url, isIndexed) {
   if (typeof hash !== "string" || !/^[0-9a-f]{32}$/.test(hash)) {
     return json(response, 400, { error: "Select an EPUB result." });
   }
+  if (importing === hash) return json(response, 202, { downloading: true });
   if (importing) return json(response, 409, { error: "An EPUB download is already running." });
-  importing = true;
+  importing = hash;
+  importResults.delete(hash);
+  void finishEpubImport(hash, folder, isIndexed);
+  return json(response, 202, { downloading: true });
+}
+
+async function finishEpubImport(hash, folder, isIndexed) {
+  let result;
   try {
-    const { file, existing } = await runLibgen("download", hash, folder);
+    const { file } = await runLibgen("download", hash, folder);
     const id = "L" + createHash("sha1").update(join(folder, file)).digest("hex");
-    if (!isIndexed(id)) {
-      try { await queueImportScan(); }
-      catch { return json(response, 503, { error: "The EPUB was saved. Retry to queue the library scan." }); }
-    }
-    return json(response, 202, { id, existing, indexed: isIndexed(id) });
+    const queued = isIndexed(id) || await queueImportScan().then(() => true, () => false);
+    result = { id, queued };
   } catch (error) {
-    return json(response, 502, { error: error.killed ? "The EPUB download timed out." : "The selected EPUB could not be downloaded and verified. Try another edition." });
-  } finally { importing = false; }
+    result = { error: error.killed ? "The EPUB download timed out." : "The selected EPUB could not be downloaded and verified. Try another edition." };
+  } finally {
+    importResults.set(hash, result);
+    setTimeout(() => {
+      if (importResults.get(hash) === result) importResults.delete(hash);
+    }, 5 * 60_000).unref();
+    importing = null;
+  }
 }
 
 // Chunks stay below the iOS in-app browser proxy's request-body limit.

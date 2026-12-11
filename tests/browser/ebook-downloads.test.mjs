@@ -37,9 +37,11 @@ for (const engine of ["chromium", "webkit"]) test(`${engine}: download a selecte
     if (route.request().method() === "POST") {
       posts++;
       assert.deepEqual(route.request().postDataJSON(), { id });
-      return route.fulfill({ status: 202, json: { id: libraryID, indexed: false } });
+      return route.fulfill({ status: 504 });
     }
-    assert.equal(new URL(route.request().url()).searchParams.get("id"), libraryID);
+    const statusId = new URL(route.request().url()).searchParams.get("id");
+    if (statusId === id) return route.fulfill({ json: { id: libraryID, indexed: false } });
+    assert.equal(statusId, libraryID);
     if (++polls === 1) return route.fulfill({ status: 502 });
     indexed = true;
     return route.fulfill({ json: { indexed: true } });
