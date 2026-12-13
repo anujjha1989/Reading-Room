@@ -132,7 +132,6 @@ html.rr-reader-dark .rr-hl-menu, html.rr-reader-dark .rr-note-sheet {
   color: var(--ink);
   font: 16px/1.45 Georgia, "Iowan Old Style", serif;
   resize: vertical;
-  outline: none;
 }
 .rr-note-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .rr-note-actions button {
