@@ -9,6 +9,7 @@ button { color:inherit; }
 /* Use the same muted focus indicator in browsers and the iOS web view. */
 :root { --rr-focus-color: #5586af; }
 :focus-visible,
+.search:focus-within,
 :is(input:not([type="hidden"]), textarea, select, [contenteditable="true"]):focus {
   outline: 2px solid var(--rr-focus-color);
   outline-offset: -2px;
@@ -32,6 +33,7 @@ nav b { background:var(--ink); color:white; padding:2px 6px; border-radius:10px;
 .intro { color:var(--muted); max-width:640px; margin:0 auto 34px; font:17px/1.65 Georgia,serif; }
 .search { background:var(--white); border:1px solid var(--line); border-radius:4px; display:flex; align-items:center; padding:0 16px 0 20px; gap:13px; box-shadow:0 12px 30px rgba(52,60,51,.07); }
 .search span { font:28px Georgia,serif; transform:rotate(-18deg); }
+.search input:focus { outline: none; }
 .search input { border:0; background:transparent; flex:1; min-width:0; color:var(--ink); }
 .search kbd { border:1px solid var(--line); border-radius:4px; padding:5px 7px; color:var(--muted); font-size:10px; }
 .compact-hero { max-width:1180px; display:grid; grid-template-columns:minmax(280px,.75fr) minmax(420px,1.25fr); text-align:left; }

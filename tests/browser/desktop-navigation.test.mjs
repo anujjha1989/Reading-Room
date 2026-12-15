@@ -90,9 +90,9 @@ for (const engine of ['chromium', 'webkit']) test(`${engine}: desktop sidebar ro
   const search = page.getByRole('textbox',{name:'Search library',exact:true});
   await search.focus();
   assert.deepEqual(await search.evaluate(input => {
-    const style = getComputedStyle(input);
-    return [style.outlineColor, style.outlineStyle, style.outlineOffset];
-  }), ['rgb(85, 134, 175)', 'solid', '-2px']);
+    const style = getComputedStyle(input.closest(".search"));
+    return [getComputedStyle(input).outlineStyle, style.outlineColor, style.outlineStyle, style.outlineOffset];
+  }), ['none', 'rgb(85, 134, 175)', 'solid', '-2px']);
   await search.fill('Aftre Rain');
   await page.getByText('No books found',{exact:true}).waitFor();
   await page.locator('.empty').getByRole('button',{name:'Clear filters',exact:true}).click();
